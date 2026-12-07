@@ -125,6 +125,8 @@
           <div class="seg" id="hTySeg"><button data-v="0">バランス</button><button data-v="1">せめ</button><button data-v="2">じゃま</button><button data-v="3">いろいろ</button></div>
           <div class="sub">置く順(1回目の落下のあとは逆の順)</div>
           <div class="ordBox" id="hOrd"></div>
+          <div class="sub">ゴールの並び</div>
+          <div class="ordBox" id="hGo"></div>
           <label class="sw"><input type="checkbox" id="hTimer" checked><i></i>持ち時間 1手30秒</label>
           <label class="sw"><input type="checkbox" id="hSimG" checked><i></i>ギミックは同時に置く</label>
           <div class="balls"><span>落とす玉の数</span><label>1回目<select id="hB1"></select></label><label>2回目<select id="hB2"></select></label></div>
@@ -142,7 +144,7 @@
         <div data-h="lobby" hidden>
           <div class="lobbyHead"><span>部屋 <b id="lCode"></b></span><span id="lCount"></span></div>
           <ul class="plist" id="lList"></ul>
-          <div id="lBalls"><label class="sw"><input type="checkbox" id="lSimG" checked><i></i>ギミックは同時に置く</label><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div><div class="sub">置く順(1回目の落下のあとは逆の順)</div><div class="ordBox" id="lOrd"></div></div>
+          <div id="lBalls"><label class="sw"><input type="checkbox" id="lSimG" checked><i></i>ギミックは同時に置く</label><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div><div class="sub">置く順(1回目の落下のあとは逆の順)</div><div class="ordBox" id="lOrd"></div><div class="sub">ゴールの並び</div><div class="ordBox" id="lGo"></div></div>
           <button class="btn y big wide" id="lStart">開始する</button>
           <p class="note" id="lMsg"></p>
           <button class="btn wide" id="lLeave">抜ける</button>

@@ -471,3 +471,48 @@ test('置く順の指定:オフラインは席の並び、1回目の落下のあ
   expect(r[3]).toEqual(r[4]);
   expect(r[5]).toBeNull();
 });
+
+test('ゴールの並び:左から何番目のゴールが誰のものかを変えられる。席の順のままならハッシュは前と同じ。盤面コードにも残る', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, out = [];
+    const w = L.newWorld(3), h0 = L.hashOf(w);
+    w.go = [2, 0, 1];
+    out.push(L.hashOf(w) !== h0);
+    // 一番左のゴールに玉を落とす → 席2の点
+    const b = L.addBall(w, 270, 760, 0, 200);   // 真ん中のゴール → 席 go[1]=0
+    let n = 0; while (w.balls.length && n < 300) { L.tick(w); n++; }
+    out.push(w.tally.slice(0, 3));
+    const w2 = L.decode(L.encode(w, [0, 1])).w;
+    out.push(w2.go, L.decode(L.encode(L.newWorld(3), [0, 1])).w.go === undefined);
+    // 試合:オフラインで指定した並び
+    L.ui.cpuN = 0; L.ui.ordRnd = true; L.ui.gordRnd = false; L.ui.gord = [1, 2, 0]; L.showHome(null); L.startMatch(3);
+    out.push(L.world.go, [0, 1, 2].map((s) => L.gOwn(L.world, s)));
+    L.ui.gord = [0, 1, 2]; L.startMatch(3); out.push(L.world.go === undefined);
+    // オンライン:ネットの番号の並び → 席
+    L.startMatch(0, { N: 3, seed: 5, wseed: 1, gap: 18, net: 1, me: 0, ord: 77, go: [2, 0, 1], names: ['a', 'b', 'c'] });
+    out.push(JSON.stringify(L.world.go) === JSON.stringify([2, 0, 1].map((id) => L.match.seat[id])));
+    return out;
+  });
+  expect(r[0]).toBe(true);
+  expect(r[1][0]).toBeGreaterThan(0);
+  expect(r[1][1] + r[1][2]).toBe(0);
+  expect(r[2]).toEqual([2, 0, 1]);
+  expect(r[3]).toBe(true);
+  expect(r[4]).toEqual([1, 2, 0]);
+  expect(r[5]).toEqual([1, 2, 0]);
+  expect(r[6]).toBe(true);
+  expect(r[7]).toBe(true);
+});
+
+test('バンパー:やり直しゴールから打ち直した玉は、同じバンパーでもう一度点が入る(打ち直す前は1回だけ)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2), p = L.makePiece(w, 'bumper', 0, 270, 400, 1, null); w.pieces.push(p);
+    const b = L.addBall(w, 270, 340, 0, 300);
+    // 玉をバンパーの真上に戻して落とし、バンパーの得点(score の出来事)を数える
+    const drop = () => { b.dead = null; if (!w.balls.includes(b)) w.balls.push(b); b.x = 270; b.y = 340; b.vx = 0; b.vy = 300; let n = 0, k = 0; while (n < 60) { L.tick(w); for (const e of w.ev) if (e.t === 'score') k++; w.ev.length = 0; n++; } return k; };
+    const t1 = drop(), t2 = drop();
+    L.refire(w, b); const t3 = drop();
+    return [t1, t2, t3];
+  });
+  expect(r).toEqual([1, 0, 1]);
+});
