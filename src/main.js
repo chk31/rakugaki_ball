@@ -516,6 +516,10 @@ function runFx(dt){for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const k
    積み上がり:ゴールの中に入った分の玉が積もる(×3以上の得点は金色)。数字はカウントアップして跳ねる。
    連鎖音:同じ色のゴールに続けて入ると、音程が一段ずつ上がる。3連から「○連!」。
    演出はすべて全員の端末で同じきっかけで起きるので、オンラインでも再生の長さはそろう。 */
+/* 早送り:再生中、盤面の玉の数が FF_T 秒変わらなければ ×2、そのあと FF_STEP 秒ごとに倍(最大 FF_MAX 倍)。数が変わったら ×1 に戻る。
+   再生の速さだけを変え、結果は変わらない(同じティックを速く進めるだけ) */
+const FF_T=2.5,FF_STEP=2,FF_MAX=8,FF_KEY='tamatori-rakugaki-ff';let ffOn=true;try{ffOn=localStorage.getItem(FF_KEY)!=='0'}catch(e){}
+const ffMul=sec=>sec<FF_T?1:Math.min(FF_MAX,2**(Math.floor((sec-FF_T)/FF_STEP)+1));
 const JUICE_KEY='tamatori-blocklab-juice';let juice=true;try{juice=localStorage.getItem(JUICE_KEY)!=='0'}catch(e){}
 const HS={norm:.06,big:.15,chain:.006,cool:.16,repay:.5},SHK={norm:.42,big:1.15,chain:.04};   /* 秒・画面の揺れ幅(盤面の単位) */
 const hs={stop:0,debt:0,cool:0},shake={a:0,t:0,big:false},chainS={};
@@ -1473,6 +1477,7 @@ function fit(){const r=view.getBoundingClientRect(),w=r.width,h=r.height;if(!w||
     bb=[x0,x1,y0,y1];if(k<6)d*=Math.max((x1-x0)/aw,(y1-y0)/ah)}
   perspCam.setViewOffset(w,h,(bb[0]+bb[1])/2-tx,(bb[2]+bb[3])/2-ty,w,h);perspCam.updateProjectionMatrix()}
 function setView(v){ui.view=v;try{localStorage.setItem('tamatori-blocklab-view',v)}catch(e){}on2('#viewSeg button',x=>x===v);fit()}
+$('ffOn').checked=ffOn;$('ffOn').onchange=e=>{ffOn=e.target.checked;try{localStorage.setItem(FF_KEY,ffOn?'1':'0')}catch(err){}};
 $('juiceOn').checked=juice;$('juiceOn').onchange=e=>{juice=e.target.checked;try{localStorage.setItem(JUICE_KEY,juice?'1':'0')}catch(err){}};
 $('sndOn').checked=SFX.on;$('sndOn').onchange=e=>{SFX.setOn(e.target.checked);if(e.target.checked)SFX.play('place')};
 $('viewSeg').onclick=e=>{const v=e.target.dataset.v;if(v)setView(v)};
@@ -1495,10 +1500,13 @@ function frame(t){
      重くて遅れた分・ウィンドウが隠れて止まっていた分は、1回の描画で最大 LIVE_MAX ティックずつ追いつく(追いつき中は演出を省く) */
   if(live){let rt=Math.min(120,raw);hs.cool-=raw;
     if(hs.stop>0){const u=Math.min(hs.stop,rt);hs.stop-=u;rt-=u}else if(hs.debt>0){const ex=Math.min(hs.debt,rt*HS.repay);hs.debt-=ex;rt+=ex}   /* 止めた分は1.5倍速で取り返す */
-    live.acc=(live.acc||0)+rt*60*(ui.speed||1);const n=Math.min(LIVE_MAX,Math.floor(live.acc)),fx=n<=LIVE_FX;
+    const nb=world.balls.length;if(nb!==live.nb){live.nb=nb;live.still=0}else live.still=(live.still||0)+raw;
+    live.ff=ffOn&&ui.speed>0?ffMul(live.still):1;
+    live.acc=(live.acc||0)+rt*60*(ui.speed||1)*live.ff;const n=Math.min(LIVE_MAX,Math.floor(live.acc)),fx=n<=LIVE_FX;
     for(let i=0;i<n&&liveBusy();i++){live.acc--;liveTick();consumeEvents(fx);if(world.done.length)settleDone()}
     if(!liveBusy())endAll();else if(t>chipT){chipT=t+150;syncScores()}}
   else{hs.stop=hs.debt=0}
+  {const f=live&&live.ff>1?live.ff:1,el=$('ffb'),h=f>1?'⏩ 早送り ×'+f:'';if(el.textContent!==h){el.textContent=h;el.hidden=!h}}   // 早送り中の印
   if(ui.mode==='timing'){ui.swAcc+=dt*60;let moved=false;while(ui.swAcc>=ui.sweepT){ui.swAcc-=ui.sweepT;ui.swStep+=ui.swDir;if(ui.swStep>32){ui.swStep=31;ui.swDir=-1}else if(ui.swStep<0){ui.swStep=1;ui.swDir=1}moved=true}if(moved&&sheetOpen==='bulk')drawBulk()}
   if(boardFlare!==RS.flare+'|'+RS.sideG){rebuildBoard();fit()}
   if(match){pumpActs();turnTimer();cpuStep(t)}
@@ -1515,6 +1523,6 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});
 }

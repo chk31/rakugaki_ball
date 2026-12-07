@@ -342,7 +342,7 @@ test.describe(() => {
   test.describe.configure({ retries: 2 });
 test('再生の長さは描画の回数(モニターの Hz・処理の重さ)によらず、経過時間で決まる', async ({ page }) => {
   const run = (busy) => page.evaluate(async (busy) => {
-    const L = window.__lab; L.showHome(null); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;
+    const L = window.__lab; L.showHome(null); L.setFF(false); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;
     // 重い端末のまね:毎フレーム busy ミリ秒ふさいで、描画の回数を落とす
     let on = true, frames = 0;
     const hog = () => { if (!on) return; frames++; const t = performance.now(); while (performance.now() - t < busy); requestAnimationFrame(hog); };
@@ -360,7 +360,7 @@ test('再生の長さは描画の回数(モニターの Hz・処理の重さ)に
 
 test('ゴールの演出:止めても落下全体の長さはほぼ同じ。数字と積み上がりは得点に追いつく', async ({ page }) => {
   const run = (on) => page.evaluate(async (on) => {
-    const L = window.__lab; L.showHome(null); L.setJuice(on);
+    const L = window.__lab; L.showHome(null); L.setJuice(on); L.setFF(false);
     L.world = L.newWorld(2); L.changed(); L.ui.speed = 1; L.ui.mode = 'pick';
     const t0 = performance.now();
     for (let i = 0; i < 8; i++) { L.ui.pos = 2 + i * 4; L.ui.dir = i % 2 ? 1 : -1; L.shoot(); }
@@ -527,4 +527,18 @@ test('18点以上の玉は燃える(火の粉が出る。描画だけで、結�
   });
   expect(r[0]).toBe(0);
   expect(r[1]).toBeGreaterThan(0);
+});
+
+test('早送り:玉の数が変わらない間は再生が速くなる(結果は同じ)', async ({ page }) => {
+  const run = (on) => page.evaluate(async (on) => {
+    const L = window.__lab; L.showHome(null); L.setFF(on); L.world = L.newWorld(2); L.RS.g = 300; L.changed(); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 10; L.ui.dir = 1;
+    L.shoot(); let mx = 1; await new Promise((r) => setTimeout(r, 50));
+    while (L.world.balls.length) { mx = Math.max(mx, L.ff); await new Promise((r) => setTimeout(r, 20)); }
+    L.RS.g = L.RS0.g; return { mx, t: L.world.tally.slice(0, 2), m: [L.ffMul(0), L.ffMul(2.5), L.ffMul(4.5), L.ffMul(99)] };
+  }, on);
+  const a = await run(true), b = await run(false);
+  expect(a.mx).toBeGreaterThanOrEqual(2);
+  expect(b.mx).toBe(1);
+  expect(a.t).toEqual(b.t);
+  expect(a.m).toEqual([1, 2, 4, 8]);
 });

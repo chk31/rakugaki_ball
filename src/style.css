@@ -294,3 +294,5 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .ordList button.sel{background:var(--yellow);transform:translateY(-2px)}
 .ordList .arr{font-style:normal;font-weight:800;color:var(--mute)}
 .ordBox .note{margin:0}
+/* 早送り中の印 */
+.ffb{position:absolute;right:12px;top:46%;z-index:6;background:var(--ink);color:#fff;font-weight:800;font-size:15px;border-radius:999px;padding:4px 12px;box-shadow:0 3px 0 rgba(0,0,0,.2);pointer-events:none;animation:pop .16s ease-out}
