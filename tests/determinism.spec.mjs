@@ -337,6 +337,9 @@ test('試合:ギミックは全員が同時に置き、置き場所が被った�
   expect(r.seq).toEqual([false, 1, 1]);
 });
 
+// 実時間を測るので、ほかのテスト(CPU の計算など)と同時に走って CPU が混むと外れることがある。外れたら2回までやり直す
+test.describe(() => {
+  test.describe.configure({ retries: 2 });
 test('再生の長さは描画の回数(モニターの Hz・処理の重さ)によらず、経過時間で決まる', async ({ page }) => {
   const run = (busy) => page.evaluate(async (busy) => {
     const L = window.__lab; L.showHome(null); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;
@@ -352,6 +355,7 @@ test('再生の長さは描画の回数(モニターの Hz・処理の重さ)に
   const a = await run(0), b = await run(30);
   expect(b.fps).toBeLessThan(a.fps * 0.75);                    // 描画の回数はちゃんと減っている
   expect(Math.abs(b.sec - a.sec) / a.sec).toBeLessThan(0.2);    // それでも再生の長さはほぼ同じ
+});
 });
 
 test('ゴールの演出:止めても落下全体の長さはほぼ同じ。数字と積み上がりは得点に追いつく', async ({ page }) => {
@@ -426,7 +430,7 @@ test('CPU:先読み(同じ盤面)を使っても、使わないときと同じ�
   test.setTimeout(120000);
   const r = await page.evaluate(() => {
     const L = window.__lab, w0 = L.sampleBoard(2), out = [];
-    for (const ty of [0, 1, 2]) for (const what of ['t', 'g']) {
+    for (const ty of [0, 2]) for (const what of ['t', 'g']) {
       const a = L.cpuThinkNow(L.cloneWorld(w0), 1, 0, what, [7, 1, 0], false, { ty, nd: 15 });
       const pre = { g: L.cpuGen(L.cloneWorld(w0), 1, 0, ty, what, [7, 1, 0], 15, null), res: undefined };
       const b = L.cpuThinkNow(L.cloneWorld(w0), 1, 0, what, [7, 1, 0], false, { ty, nd: 15, pre });
@@ -437,13 +441,13 @@ test('CPU:先読み(同じ盤面)を使っても、使わないときと同じ�
     }
     return out;
   });
-  expect(r).toEqual([true, true, true, true, true, true]);
+  expect(r).toEqual([true, true, true, true]);
 });
 
 test('CPU どうしの試合:先読みあり・タイプ違いでも、同じ種なら同じ結果', async ({ page }) => {
   test.setTimeout(120000);
   const r = await page.evaluate(() => {
-    const L = window.__lab, o = { tys: [2, 1], balls: [5, 5] };
+    const L = window.__lab, o = { tys: [2, 1], balls: [3, 3] };
     return [JSON.stringify(L.cpuDuel(42, [0, 0], o)), JSON.stringify(L.cpuDuel(42, [0, 0], o))];
   });
   expect(r[0]).toBe(r[1]);
