@@ -421,3 +421,49 @@ test('CPU:オフライン対戦で CPU が自分の番に線とギミックを�
   expect(kinds).toContain('line');
   expect(kinds.some((k) => k !== 'line')).toBe(true);
 });
+
+test('CPU:先読み(同じ盤面)を使っても、使わないときと同じ手になる。タイプごとに置ける手を返す', async ({ page }) => {
+  test.setTimeout(120000);
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w0 = L.sampleBoard(2), out = [];
+    for (const ty of [0, 1, 2]) for (const what of ['t', 'g']) {
+      const a = L.cpuThinkNow(L.cloneWorld(w0), 1, 0, what, [7, 1, 0], false, { ty, nd: 15 });
+      const pre = { g: L.cpuGen(L.cloneWorld(w0), 1, 0, ty, what, [7, 1, 0], 15, null), res: undefined };
+      const b = L.cpuThinkNow(L.cloneWorld(w0), 1, 0, what, [7, 1, 0], false, { ty, nd: 15, pre });
+      let ok = true;
+      if (a && what === 't') for (const pts of a[1]) ok = ok && !L.validate(w0, L.makeLine({ nextId: -1 }, pts, 1));
+      if (a && what === 'g') ok = !L.validate(w0, L.makePiece({ nextId: -1 }, a[0], a[1], a[2], a[3], 1, a[4]));
+      out.push(JSON.stringify(a) === JSON.stringify(b) && ok);
+    }
+    return out;
+  });
+  expect(r).toEqual([true, true, true, true, true, true]);
+});
+
+test('CPU どうしの試合:先読みあり・タイプ違いでも、同じ種なら同じ結果', async ({ page }) => {
+  test.setTimeout(120000);
+  const r = await page.evaluate(() => {
+    const L = window.__lab, o = { tys: [2, 1], balls: [5, 5] };
+    return [JSON.stringify(L.cpuDuel(42, [0, 0], o)), JSON.stringify(L.cpuDuel(42, [0, 0], o))];
+  });
+  expect(r[0]).toBe(r[1]);
+});
+
+test('置く順の指定:オフラインは席の並び、1回目の落下のあとは逆。オンラインはネットの番号を席に直す', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, out = [];
+    L.ui.ordRnd = false; L.ui.ord = [2, 0, 1]; L.ui.cpuN = 0; L.showHome(null); L.startMatch(3);
+    out.push(L.match.order.slice(), L.phaseOrder(4));
+    L.ui.ordRnd = true; L.startMatch(3); out.push(L.match.ord0);
+    L.startMatch(0, { N: 3, seed: 5, wseed: 1, gap: 18, net: 1, me: 0, ord: 77, po: [2, 0, 1], names: ['a', 'b', 'c'] });
+    out.push(L.match.order.slice(), [2, 0, 1].map((id) => L.match.seat[id]));
+    L.startMatch(0, { N: 3, seed: 5, wseed: 1, gap: 18, net: 1, me: 0, ord: 77, po: [0, 0, 1], names: ['a', 'b', 'c'] });
+    out.push(L.match.ord0);
+    return out;
+  });
+  expect(r[0]).toEqual([2, 0, 1]);
+  expect(r[1]).toEqual([1, 0, 2]);
+  expect(r[2]).toBeNull();
+  expect(r[3]).toEqual(r[4]);
+  expect(r[5]).toBeNull();
+});

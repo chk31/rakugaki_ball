@@ -27,7 +27,7 @@ UIの文言・コメント・ドキュメントは日本語。
 6. hash & codes(`hashOf` FNV-1a、盤面コード `R1.` + Base64URL の `encode`/`decode`)
 7. three.js 描画(トゥーンシェーディング、外側に法線押し出しの輪郭線、見上げ/正面の2つのカメラ)
 8. UI(`refreshUI`、メニューウィンドウ `openSheet`、インクの残り `syncInk`)
-9. 試合(CPU `cpuThink`/`cpuStep`、画面なしの CPU どうしの試合 `cpuDuel`、`FLOW` 6段階の定義、順番 `phaseOrder`、線の下書き `ui.draft` と `commitDraft`、行動 `act` → `applyAct`、上部の帯 `renderBanner`、勝者のカード `winFx`)とメインメニュー・オンライン(`showHome`、`netH` が `NET` からの通知を受ける)
+9. 試合(CPU `cpuGen`(候補作り)/`cpuFin`(選ぶ)/`cpuThink`、先読み `cpuPrep`、`cpuStep`、強さ `CPU_LV`・タイプ `CPU_TY`、画面なしの CPU どうしの試合 `cpuDuel`、`FLOW` 6段階の定義、順番 `phaseOrder`(置く順の指定は `match.ord0`)、線の下書き `ui.draft` と `commitDraft`、行動 `act` → `applyAct`、上部の帯 `renderBanner`、勝者のカード `winFx`)とメインメニュー・オンライン(`showHome`、`netH` が `NET` からの通知を受ける)
 10. pointer(線を引く `startStroke`/`moveStroke`/`endStroke`、ギミックの配置 `tryPlace`、一筆でなぞって引くトンネルの `ui.tdrag`/`ui.tpath`(シミュレーション側は道に沿って運ぶ `tunStep`)、下書きの表示 `showDraft`)、スタンプ
 11. main loop(`frame`)
 
