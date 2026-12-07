@@ -6,9 +6,9 @@ const W=540,H=840,BR=9,RAILY=40,GOALY=780,DIVY=770,GY0=120,GYB=690;
 const DT=1/240,SUB=4,PI=3.141592653589793;
 /* 線:半径 LR の丸い棒をつないだもの。SEGL(px)ごとに区切り、区切りごとに耐久を持つ(爆発や大砲で一部だけ壊れる) */
 const LR=4,SEGL=12,STROKE_MAX=2000;
-const RS0={g:1500,eBlock:0.35,eWall:0.3,eBall:0.6,fr:0.02,airPct:0.05,vmax:900,inherit:150,drop:60,ink:300,lineHp:100,bump:600,gateM:3,canV:600,canBrk:3,tunV:500,boomV:450,boomR:60,dmgMax:60,dmgMin:30,stuckT:120,hitDmg:1,flare:1,sideG:.125,tunLen:1/3,tunSlope:.35,gateLow:1/3,bumpJit:.1,canJit:.05};
+const RS0={g:1500,eBlock:0.35,eWall:0.3,eBall:0.6,fr:0.02,airPct:0.05,vmax:900,inherit:150,drop:60,ink:300,lineHp:100,bump:600,gateM:3,canV:600,canBrk:3,tunV:500,boomV:450,boomR:60,dmgMax:60,dmgMin:30,stuckT:120,hitDmg:1,flare:1,sideG:.125,tunLen:1/3,tunSlope:.35,gateLow:1/3,bumpJit:.1,canJit:.05,boomM:2};
 const RS=Object.assign({stuckD:6,boomMax:5,push:300,life:1800},RS0);
-const PARAMS=[['g','重力','',300,3000,50],['eBlock','玉と線の反発','',0,1,.05],['eWall','玉と外壁の反発','',0,1,.05],['eBall','玉同士の反発','',0,1,.05],['fr','衝突時の摩擦','',0,.3,.01],['airPct','空気抵抗','%',0,1,.01],['vmax','玉の最高速度','',300,1500,50],['inherit','発射台の横流れ','',0,400,10],['drop','発射の初速(下向き)','',0,400,10],['ink','1回に引ける線の長さ','px',60,1200,20],['lineHp','線の耐久(12pxごと)','',10,300,10],['bump','バンパーで弾く速さ','',200,1000,20],['gateM','ゲートの倍率','倍',2,5,1],['canV','大砲の弾の速さ','',200,1500,50],['canBrk','大砲の弾が壊す線の数(12pxごと)','個',1,30,1],['tunV','トンネルで運ぶ速さ','',200,1000,50],['boomV','爆発で飛ぶ速さ','',100,900,10],['boomR','爆風の半径','px',20,150,5],['dmgMax','爆風ダメージ(中心)','',0,200,5],['dmgMin','爆風ダメージ(端)','',0,200,5],['stuckT','停止とみなす時間','tick',30,240,10],['hitDmg','接触ダメージ','',0,20,1],['flare','盤面の下辺の幅(上辺の何倍)','倍',1,1.5,.05],['sideG','左右の端のやり直しゴールの幅(下辺の何分の1)','',0,.25,.025],['tunLen','トンネルの長さの上限(盤面の高さの何倍)','倍',.1,1,.01],['tunSlope','トンネルの横ずれの上限(縦の長さの何倍)','倍',0,1,.05],['gateLow','×3ゲートを置けない下側の範囲(盤面の高さの何倍)','倍',0,.6,.01],['bumpJit','バンパーで跳ね返る向きのブレ(0.1≒±6°)','',0,.5,.01],['canJit','大砲の撃ち出す向きのブレ(0.05≒±3°)','',0,.3,.01]];
+const PARAMS=[['g','重力','',300,3000,50],['eBlock','玉と線の反発','',0,1,.05],['eWall','玉と外壁の反発','',0,1,.05],['eBall','玉同士の反発','',0,1,.05],['fr','衝突時の摩擦','',0,.3,.01],['airPct','空気抵抗','%',0,1,.01],['vmax','玉の最高速度','',300,1500,50],['inherit','発射台の横流れ','',0,400,10],['drop','発射の初速(下向き)','',0,400,10],['ink','1回に引ける線の長さ','px',60,1200,20],['lineHp','線の耐久(12pxごと)','',10,300,10],['bump','バンパーで弾く速さ','',200,1000,20],['gateM','ゲートの倍率','倍',2,5,1],['canV','大砲の弾の速さ','',200,1500,50],['canBrk','大砲の弾が壊す線の数(12pxごと)','個',1,30,1],['tunV','トンネルで運ぶ速さ','',200,1000,50],['boomV','爆発で飛ぶ速さ','',100,900,10],['boomR','爆風の半径','px',20,150,5],['dmgMax','爆風ダメージ(中心)','',0,200,5],['dmgMin','爆風ダメージ(端)','',0,200,5],['stuckT','停止とみなす時間','tick',30,240,10],['hitDmg','接触ダメージ','',0,20,1],['flare','盤面の下辺の幅(上辺の何倍)','倍',1,1.5,.05],['sideG','左右の端のやり直しゴールの幅(下辺の何分の1)','',0,.25,.025],['tunLen','トンネルの長さの上限(盤面の高さの何倍)','倍',.1,1,.01],['tunSlope','トンネルの横ずれの上限(縦の長さの何倍)','倍',0,1,.05],['gateLow','×3ゲートを置けない下側の範囲(盤面の高さの何倍)','倍',0,.6,.01],['bumpJit','バンパーで跳ね返る向きのブレ(0.1≒±6°)','',0,.5,.01],['canJit','大砲の撃ち出す向きのブレ(0.05≒±3°)','',0,.3,.01],['boomM','爆発で線を壊した玉の得点の倍率(1=なし)','倍',1,5,1]];
 const air=()=>1-RS.airPct/100;
 /* 盤面:上辺の幅 W、下辺の幅 W×flare(1なら長方形、1より大きいと台形)。
    下辺の左右の端 sideG ぶんは誰のものでもない「やり直しゴール」(入った玉はランダムな位置から打ち直し)。残りを人数で等分する */
@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.1.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.2.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -198,13 +198,15 @@ function refire(w,b){
   b.x=nx;b.y=RAILY;b.vx=d*RS.inherit;b.vy=RS.drop;b.boom=0;b.age=0;b.hs=0;b.hx[0]=b.x;b.hy[0]=b.y;b.pt=[];b.ct=[];b.nc=0;b.brk=0;b.wp=0;b.we=0;b.proj=0;b.rf=n+1;
 }
 function explode(w,b){
-  const R=RS.boomR,boomDmg=d=>Math.floor(RS.dmgMax-(RS.dmgMax-RS.dmgMin)*d/R);
+  const R=RS.boomR,boomDmg=d=>Math.floor(RS.dmgMax-(RS.dmgMax-RS.dmgMin)*d/R);let broke=false;
   for(const p of w.pieces){
     if(isLine(p)){let best=null;for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],c=p.pts[i+1],ex=b.x-a[0],ey=b.y-a[1],lim=R+SEGL+LR+4;if(ex*ex+ey*ey>lim*lim)continue;
-        const d=Math.max(0,ptSeg(b.x,b.y,a[0],a[1],c[0],c[1])-LR);if(d<=R){const v=boomDmg(d);p.hp[i]-=v;if(!best||v>best.v)best={t:'dmg',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2,v}}}
+        const d=Math.max(0,ptSeg(b.x,b.y,a[0],a[1],c[0],c[1])-LR);if(d<=R){const v=boomDmg(d);if(p.hp[i]-v<=0)broke=true;p.hp[i]-=v;if(!best||v>best.v)best={t:'dmg',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2,v}}}
       if(best)w.ev.push(best)}   /* 線は一番強く当たった所にだけダメージの数字を出す */
     else{const sh=gimShapes(p);if(!sh.length)continue;let d=1e9;for(const s of sh)d=Math.min(d,Math.max(0,ptShape(b.x,b.y,s)));if(d<=R){const v=boomDmg(d);p.hp-=v;w.ev.push({t:'dmg',x:p.x,y:p.y,v})}}
   }
+  // 爆発で線を壊した玉は得点の倍率が boomM 倍(1回の爆発につき1回。何区切り壊しても同じ)
+  if(broke&&RS.boomM>1){b.val*=RS.boomM;w.ev.push({t:'boomx',x:b.x,y:b.y,v:b.val,m:RS.boomM})}
   for(const o of w.balls){if(o===b||o.dead||!free(o))continue;const dx=o.x-b.x,dy=o.y-b.y,d=Math.sqrt(dx*dx+dy*dy);if(d<R&&d>1e-9){o.vx+=dx/d*RS.push;o.vy+=dy/d*RS.push}}
   const u=rng(w.seed,b.id,b.age,b.boom),k=Math.min(24,Math.floor(u*25)),a=A25[k];
   b.vx=a[0]*RS.boomV;b.vy=-a[1]*RS.boomV;b.boom++;b.hs=b.age;
@@ -297,10 +299,10 @@ function decode(str){str=str.trim();if(!str.startsWith('R1.'))throw new Error('R
 
 /* ---------------- app state ---------------- */
 let world=newWorld(2);
-const ui={simG:true,balls:[10,15],tool:'pen',ang:0,canV:90,offTimer:true,owner:0,mode:'timing',sweepT:3,swStep:0,swDir:1,swAcc:0,pos:16,dir:1,guide:'none',speed:.5,restore:false,hover:null,touchPrev:null,ghosts:[],ver:0,bulk:null,bulkRunning:false,rndN:12,tab:'t',rdN:10,rdGap:18,winTab:'match',drag:null,stroke:null,draft:[],view:(()=>{try{return localStorage.getItem('tamatori-rakugaki-view')==='flat'?'flat':'persp'}catch(e){return'persp'}})()};
+const ui={simG:true,balls:[15,30],tool:'pen',ang:0,canV:90,offTimer:true,owner:0,mode:'timing',sweepT:3,swStep:0,swDir:1,swAcc:0,pos:16,dir:1,guide:'none',speed:.5,restore:false,hover:null,touchPrev:null,ghosts:[],ver:0,bulk:null,bulkRunning:false,rndN:12,tab:'t',rdN:10,rdGap:18,winTab:'match',drag:null,stroke:null,draft:[],view:(()=>{try{return localStorage.getItem('tamatori-rakugaki-view')==='flat'?'flat':'persp'}catch(e){return'persp'}})()};
 let undoS=[],redoS=[],live=null,vcache={key:'',msg:''};
 /* 試合の流れ:what は置くもの(t=線/g=ギミック)、rounds は1人が引く回数(1回引くごとに次の人へ) */
-const FLOW=[{k:'place',what:'t',rounds:3},{k:'place',what:'g',rounds:1,sim:1},{k:'drop',n:10},{k:'place',what:'g',rounds:1,sim:1},{k:'place',what:'t',rounds:3},{k:'drop',n:15}];
+const FLOW=[{k:'place',what:'t',rounds:1},{k:'place',what:'g',rounds:1,sim:1},{k:'drop',n:15},{k:'place',what:'g',rounds:1,sim:1},{k:'place',what:'t',rounds:2},{k:'drop',n:30}];
 /* match:{ph:何番目の段階, order:置く順, turn:段階内の何手目, seed:試合の種, base:先手, gap:落とす間隔,
    dropping, done, net:オンラインか, me:自分の番号, names:表示名, acts:適用待ちの行動, gone:抜けた人, wait:自分の行動の返事待ち, lost:切断理由} */
 let match=null;
@@ -541,6 +543,7 @@ function consumeEvents(show){
     else if(e.t==='hit'){const p=pById(world,e.pid);if(p&&p.kind==='bumper')p._f=1;SFX.play(p&&p.kind==='bumper'?'bumper':'hit',{x:e.x,v:e.v})}
     else if(e.t==='warp'){debris(e.x,e.y,'#7b5cff',5);debris(e.x2,e.y2,'#7b5cff',5);SFX.play('warp',{x:e.x2})}
     else if(e.t==='gate'){floaty(e.x,e.y-16,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}
+    else if(e.t==='boomx'){floaty(e.x,e.y-30,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}
     else if(e.t==='tunIn')SFX.play('tunIn',{x:e.x});
     else if(e.t==='tunOut')SFX.play('tunOut',{x:e.x});
     else if(e.t==='refire'){floaty(e.x,e.y-20,'もう一度!','#8a91b8');floaty(e.nx,e.ny+24,'↓','#8a91b8');SFX.play('shoot',{x:e.nx})}

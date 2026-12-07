@@ -75,6 +75,23 @@ test('線:玉が乗って爆発すると、線の一部だけが壊れる(玉は
   expect(r.alive).toBeGreaterThan(0);
 });
 
+test('爆発で線を壊した玉は得点が×2(設定の倍率)。1で無効', async ({ page }) => {
+  const r = await page.evaluate((src) => {
+    const dropOn = eval(src), L = window.__lab;
+    const run = (m) => { L.RS.lineHp = 50; L.RS.boomM = m; const a = dropOn([['line', [[180, 400], [360, 400]], 0]], 270); L.RS.lineHp = L.RS0.lineHp; L.RS.boomM = L.RS0.boomM; return { ev: a.ev, tally: a.tally }; };
+    // 壊れない線(耐久が高い)の上で爆発しても倍率はかからない
+    const hard = () => { L.RS.lineHp = 300; const a = dropOn([['line', [[180, 400], [360, 400]], 0]], 270); L.RS.lineHp = L.RS0.lineHp; return a; };
+    const h = hard();
+    return { x2: run(2), off: run(1), hard: [h.ev.includes('boom'), h.ev.includes('boomx')], def: L.RS0.boomM };
+  }, dropOn.toString());
+  expect(r.def).toBe(2);
+  expect(r.x2.ev).toContain('boomx');
+  expect(r.x2.tally[0] + r.x2.tally[1]).toBe(2);
+  expect(r.off.ev).not.toContain('boomx');
+  expect(r.off.tally[0] + r.off.tally[1]).toBe(1);
+  expect(r.hard).toEqual([true, false]);
+});
+
 test('線どうしは重ねてよいが、線とギミック・ギミックどうしは重ねられない。向きと位置は自由', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
@@ -111,16 +128,17 @@ test('試合:6段階の流れを最後まで進められる', async ({ page }) =
       if (f.k === 'drop') L.shoot(); else { who.push(L.match.ph + ':' + L.curPlayer()); L.matchPass(); }
     }
     const t = L.world.tally;
-    return { done: L.match.done, phases: [...new Set(seen)], balls: t[0] + t[1] <= 25, who };
+    return { done: L.match.done, phases: [...new Set(seen)], balls: t[0] + t[1] > 0, who };
   });
   expect(r.done).toBe(true);
   expect(r.phases).toEqual(['place', 'drop']);
   expect(r.balls).toBe(true);
-  // 1回ずつ交代(1人3回×2人=6手)、後半は順番が逆
+  // 前半の線は1人1回、後半の線は1人2回(1回ずつ交代)で順番が逆
   const ph0 = r.who.filter(x => x[0] === '0').map(x => x.slice(2)), ph4 = r.who.filter(x => x[0] === '4').map(x => x.slice(2));
-  expect(ph0.length).toBe(6);
+  expect(ph0.length).toBe(2);
   expect(ph0[0]).not.toBe(ph0[1]);
-  expect(ph4).toEqual(ph0.slice().reverse());
+  const rev = ph0.slice().reverse();
+  expect(ph4).toEqual([...rev, ...rev]);
 });
 
 test('試合:線は1回に引ける長さまで、何本に分けて引いてもよい', async ({ page }) => {
@@ -139,13 +157,13 @@ test('試合:線は1回に引ける長さまで、何本に分けて引いても
     const b = [L.world.pieces.length, m.turn, L.ui.draft.length];
     // 次の人は前の人の線に重ねて引いてもよい
     L.ui.draft = [S([[100, 150], [100, 250]])]; L.commitDraft();
-    return { ink, a, b, len, c: [L.world.pieces.length, m.turn], owners: L.world.pieces.map((p) => p.owner) };
+    return { ink, a, b, len, c: [L.world.pieces.length, m.ph], owners: L.world.pieces.map((p) => p.owner) };
   });
   expect(r.ink).toBe(300);
   expect(r.a).toEqual([0, 0]);
   expect(r.len).toBeLessThanOrEqual(r.ink);
   expect(r.b).toEqual([2, 1, 0]);
-  expect(r.c).toEqual([3, 2]);
+  expect(r.c).toEqual([3, 1]); // 前半の線は1人1回なので、2人引いたらギミックの段階へ
   expect(r.owners[0]).toBe(r.owners[1]); expect(r.owners[2]).not.toBe(r.owners[0]);
 });
 
@@ -249,7 +267,7 @@ test('試合:落とす玉の数は開始時の設定に従う', async ({ page })
     L.startMatch(2, { N: 2, seed: 3, wseed: 3, gap: 30, timer: 0, gb: 0 });
     return [...a, L.dropN(2), L.dropN(5)];
   });
-  expect(r).toEqual([3, 7, 10, 15]);
+  expect(r).toEqual([3, 7, 15, 30]);
 });
 
 test('発射した玉が画面に描かれる', async ({ page }) => {
