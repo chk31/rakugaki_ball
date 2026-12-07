@@ -34,10 +34,9 @@ const dropOn = (list, x) => {
   return { w, ev: [...ev].sort(), blast, tally: w.tally.slice(0, 2), maxX: Math.max(...xs), outX };
 };
 
-test('ギミック:ワープ・×3ゲート・トンネル・大砲', async ({ page }) => {
+test('ギミック:×3ゲート・トンネル・大砲(ワープはない)', async ({ page }) => {
   const r = await page.evaluate((src) => {
     const dropOn = eval(src), L = window.__lab;
-    const warp = dropOn([['warp', 0, 165, 150, 0, { x2: 450, y2: 450 }]], 165);
     const gate = dropOn([['gate', 0, 165, 200, 0]], 165);
     // トンネルは間の線をすり抜ける(線は無傷)
     const tun = dropOn([['tunnel', 0, 165, 150, 0, { x2: 165, y2: 330 }], ['line', [[110, 240], [220, 240]], 1]], 165);
@@ -49,13 +48,13 @@ test('ギミック:ワープ・×3ゲート・トンネル・大砲', async ({ p
     const down = L.makePiece(L.newWorld(2), 'cannon', 0, 100, 300, 0, { a: 30 }).st.a;
     const tl = tun.w.pieces.find((p) => p.kind === 'line');
     return {
-      warp: [warp.ev.includes('warp'), warp.maxX > 400, warp.tally],
+      noWarp: !L.GIM.warp,
       gate: [gate.ev.includes('gate'), gate.tally],
       tun: [tun.ev.includes('tunIn') && tun.ev.includes('tunOut'), tl.hp.every((v) => v > 0)],
       can: [can.ev.includes('canFire'), can.blast, can1.blast, down],
     };
   }, dropOn.toString());
-  expect(r.warp).toEqual([true, true, [0, 1]]);
+  expect(r.noWarp).toBe(true);
   expect(r.gate).toEqual([true, [3, 0]]);
   expect(r.tun).toEqual([true, true]);
   expect(r.can).toEqual([true, 3, 1, 60]); // 下向きは選べない(横に丸める)
@@ -276,20 +275,18 @@ test('発射した玉が画面に描かれる', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.__lab.ballObjs)).toBeGreaterThan(0);
 });
 
-test('トンネルは盤面の高さの1/3まで、少しだけ斜めにできる。×3ゲートは下1/3に置けない', async ({ page }) => {
+test('トンネルの長さは自由(設定で上限も付けられる)、少しだけ斜めにできる。×3ゲートは下1/3に置けない', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
     const v = (k, a, x, y, ex) => L.validate(w, L.makePiece(T, k, a, x, y, 0, ex));
     return {
-      ok: v('tunnel', 0, 200, 200, { x2: 200, y2: 470 }), long: v('tunnel', 0, 200, 200, { x2: 200, y2: 490 }),
+      ok: v('tunnel', 0, 200, 140, { x2: 200, y2: 660 }), long: (() => { L.RS.tunLen = 1 / 3; const m = v('tunnel', 0, 200, 200, { x2: 200, y2: 490 }); L.RS.tunLen = L.RS0.tunLen; return m; })(),
       slant: v('tunnel', 0, 200, 200, { x2: 260, y2: 400 }), steep: v('tunnel', 0, 200, 200, { x2: 300, y2: 400 }), near: v('tunnel', 0, 200, 200, { x2: 200, y2: 220 }),
-      warpNear: v('warp', 0, 200, 200, { x2: 210, y2: 220 }),
       gateHi: v('gate', 0, 300, 300), gateLo: v('gate', 0, 300, 600),
     };
   });
   expect(r.ok).toBe(''); expect(r.long).toContain('長すぎ');
   expect(r.slant).toBe(''); expect(r.steep).toContain('傾き'); expect(r.near).toContain('下に離して');
-  expect(r.warpNear).toContain('離して');
   expect(r.gateHi).toBe(''); expect(r.gateLo).toContain('下1/3');
 });
 

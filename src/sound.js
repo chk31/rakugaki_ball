@@ -9,7 +9,7 @@
   let ctx = null, master = null, noiseBuf = null;
   const last = {}, voices = {};
   // 種類ごとの最短間隔(秒)と同時発音数
-  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], warp: [0.04, 3], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
+  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
 
   function init() {
     if (ctx) return ctx;
@@ -136,11 +136,6 @@
     },
     vanish(t, o) { tone(o, t, { f0: 600, f1: 120, dur: 0.25, vol: 0.12, type: 'triangle' }); },
     // ---- ギミック ----
-    warp(t, o) { // シュワン:上がって下がる
-      tone(o, t, { f0: 300, f1: 1600, dur: 0.12, vol: 0.16, type: 'triangle' });
-      tone(o, t + 0.1, { f0: 1600, f1: 500, dur: 0.14, vol: 0.12, type: 'triangle' });
-      noise(o, t, { dur: 0.2, vol: 0.06, f: 3000, f1: 800, q: 3 });
-    },
     gate(t, o, { v = 3 }) { // キラン:倍率が上がるほど高く
       const f = 1000 * Math.min(4, 1 + Math.log(v) / Math.log(3) * 0.35);
       [1, 1.5, 2].forEach((m, i) => tone(o, t + i * 0.04, { f0: f * m, dur: 0.22, vol: 0.14 }));
