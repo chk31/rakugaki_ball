@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.2.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.3.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -796,7 +796,7 @@ function renderBanner(){
       else{const who=curPlayer(),cp=isCpu(who);h=`${step}${dot(who)}<b>${esc(pname(who))}の番</b><span>${cp?'考え中…':'ギミック(ひみつ)'}</span>${cp?'':tmr+pass}`}}
     else if(f.k==='place'){const who=curPlayer(),mine=!match.net||who===match.me,k=Math.floor(match.turn/match.order.length)+1;
       const cp=isCpu(who);h=`${step}${dot(who)}<b>${match.net&&mine?'あなた':esc(pname(who))}の番</b><span>${cp?'考え中…':(f.what==='t'?'線を引く':'ギミック')+(f.rounds>1?` ${k}/${f.rounds}`:'')}</span>${match.limit&&!cp?'<span class="tm" id="tm"><i></i><b></b></span>':''}${mine&&!cp?'<button class="btn" data-a="pass">パス</button>':''}`}
-    else{const n=dropN(match.ph);h=`${step}<b>${match.dropping?n+'球 落下中…':'ランダムに'+n+'球'}</b>${match.dropping?'':canDrop()?'<button class="btn y" data-a="drop">落とす!</button>':'<span>ホストが落とします</span>'}`}}
+    else{const n=dropN(match.ph);h=`${step}<b>${match.dropping?n+'球 落下中…':'ランダムに'+n+'球'}</b>${match.dropping||canDrop()?'':'<span>ホストが落とします</span>'}`}}
   if(el.innerHTML!==h){el.innerHTML=h;el.hidden=false;fit()}
 }
 // 手番が始まったときの演出(描画側のみ)。オンラインでは自分の番を大きく知らせる
@@ -836,9 +836,12 @@ function winFx(){
 }
 function refreshUI(){
   const tb=t=>`<button class="tool${t===ui.tool?' on':''}${GIM[t]?' g':''}" data-t="${t}">${icon(t)}${t==='erase'?'消す':t==='pen'?'ペン':GIM[t].name}</button>`;
-  $('tools').innerHTML=(ui.tab==='g'?Object.keys(GIM):['pen']).map(tb).join('')+(match?'':tb('erase'));$('tools').classList.toggle('wait',!!match&&!myTurn());
+  const mt=!!match,pen=penPh()&&myTurn(),gimT=placePh()&&!penPh()&&myTurn();
+  $('tools').innerHTML=(ui.tab==='g'?Object.keys(GIM):['pen']).map(tb).join('')+(match?'':tb('erase'));
+  // 試合では、選ぶ物があるとき(自分のギミックの手番)だけ道具の列を出す。ペン・ギミックの切り替えと色はラボだけ
+  $('tools').hidden=mt&&!gimT;$('tabSeg').hidden=$('owners').hidden=mt;$('palette').classList.toggle('slim',mt&&!gimT);syncMInfo();
   $('owners').innerHTML=[...Array(world.N).keys()].map(i=>`<button class="${i===ui.owner?'on':''}" style="--c:${PC[i]}" data-o="${i}" aria-label="${PN[i]}"${match&&i!==ui.owner?' disabled':''}>${PN[i]}</button>`).join('');
-  on2('#tabSeg button',v=>v===ui.tab);$('tabSeg').classList.toggle('locked',!!match);
+  on2('#tabSeg button',v=>v===ui.tab);
   const on=on2;
   on('#modeSeg button',v=>v===ui.mode);on('#sweepSeg button',v=>+v===ui.sweepT);on('#dirSeg button',v=>+v===ui.dir);on('#guideSeg button',v=>v===ui.guide);on('#speedSeg button',v=>+v===ui.speed);on('#nSeg button',v=>+v===world.N);on('#rndSeg button',v=>+v===ui.rndN);
   $('timingBox').hidden=ui.mode!=='timing';$('pickBox').hidden=ui.mode!=='pick';
@@ -847,14 +850,28 @@ function refreshUI(){
   $('legend').innerHTML=[...Array(world.N).keys()].map(i=>`<span style="--c:${PC[i]}">${PN[i]}</span>`).join('')+'<span style="--c:#3a3f5c">消滅</span>';
   $('seedTxt').textContent='シード '+world.seed;syncParams();
   syncScores();$('hashTxt').textContent='盤面ハッシュ #'+hashOf(world);
-  const pen=penPh()&&myTurn();
-  $('restore').checked=ui.restore;$('goalBlk').checked=goalBlock;$('undo').disabled=match?!(pen&&ui.draft.length):!undoS.length;$('redo').disabled=!redoS.length;
+  $('restore').checked=ui.restore;$('goalBlk').checked=goalBlock;$('undo').disabled=match?!ui.draft.length:!undoS.length;$('undo').hidden=mt&&!pen;$('redo').disabled=!redoS.length;
   $('inkOk').hidden=!pen;$('inkOk').disabled=!ui.draft.length||!!live;
-  const dropPh=inMatch()&&FLOW[match.ph].k==='drop';$('fabShoot').disabled=ui.bulkRunning||(!!match&&!(dropPh&&!match.dropping&&canDrop()));$('fabShoot').textContent=match?(dropPh?`落とす!×${dropN(match.ph)}`:'撃つ!'):ui.rdOn?`撃つ!×${ui.rdN}`:'撃つ!';$('rdOn').checked=!!ui.rdOn;
-  $('placeBtn').disabled=!(ui.touchPrev&&placing()&&GIM[ui.tool])||!!live;$('placeBtn').hidden=ui.tool==='pen';
-  const rt=placing()&&!!GIM[ui.tool]&&!!(GIM[ui.tool].rot||GIM[ui.tool].aim);$('rotL').disabled=$('rotR').disabled=!rt;$('rdNO').textContent=ui.rdN+'球';$('rdN').value=ui.rdN;on2('#rdGapSeg button',v=>+v===ui.rdGap);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));
-  renderSaves();renderBanner();renderStampUI();syncInk();
+  const dropPh=inMatch()&&FLOW[match.ph].k==='drop';$('fabShoot').disabled=ui.bulkRunning;$('fabShoot').hidden=mt&&!(dropPh&&!match.dropping&&canDrop());$('fabShoot').textContent=match?(dropPh?`落とす!×${dropN(match.ph)}`:'撃つ!'):ui.rdOn?`撃つ!×${ui.rdN}`:'撃つ!';$('rdOn').checked=!!ui.rdOn;
+  $('placeBtn').disabled=!(ui.touchPrev&&placing()&&GIM[ui.tool])||!!live;$('placeBtn').hidden=!(placing()&&GIM[ui.tool])||(mt&&!gimT);
+  const rt=placing()&&!!GIM[ui.tool]&&!!(GIM[ui.tool].rot||GIM[ui.tool].aim);$('rotL').hidden=$('rotR').hidden=!rt;$('rdNO').textContent=ui.rdN+'球';$('rdN').value=ui.rdN;on2('#rdGapSeg button',v=>+v===ui.rdGap);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));
+  // 試合では、発射・検証のタブと盤面タブのラボ用の操作を出さない
+  for(const k of['shoot','bulk'])document.querySelector(`#wtabs [data-s="${k}"]`).hidden=mt;$('labBoard').hidden=mt;
+  if(mt&&(ui.winTab==='shoot'||ui.winTab==='bulk')){ui.winTab='match';if(sheetOpen)openSheet('match')}
+  renderSaves();renderBanner();renderStampUI();syncInk();syncAgroup();
 }
+// 下の操作の枠は、中のボタンが全部隠れたら枠ごと隠す
+let agKey='';
+function syncAgroup(){const g=document.querySelector('.agroup'),ac=document.querySelector('.actions');g.hidden=![...g.children].some(b=>!b.hidden);ac.hidden=g.hidden&&$('fabShoot').hidden;
+  const k=[...document.querySelectorAll('#bottom [id]')].map(e=>e.hidden?0:1).join('');if(k!==agKey){agKey=k;fit()}}
+// 試合中、操作のないときに下の帯に出す一言(手番の色と、いま何を待っているか)
+function syncMInfo(){const el=$('mInfo'),show=!!match&&!(penPh()&&myTurn());el.hidden=!show;if(!show)return;
+  const dot=i=>`<b class="dot" style="--c:${PC[i]}"></b>`,me=match.net?dot(match.me)+'<span class="me">あなた</span>':'';let t;
+  if(match.done)t='試合終了';else if(match.lost)t='接続が切れました';
+  else if(FLOW[match.ph].k==='drop')t=match.dropping?'玉を見守ろう':canDrop()?'「落とす!」で玉が降ってきます':'ホストが落とすのを待っています';
+  else if(match.wait)t='送信中…';else if(myTurn())t=GIM[ui.tool]?`${esc(nameOf(ui.tool))}:置く場所をタップ`:'置くギミックを選ぶ';else if(simPh())t='みんなが置き終わるのを待っています';
+  else{const w=curPlayer();t=`${dot(w)}${esc(pname(w))}が${FLOW[match.ph].what==='t'?'線を引いています':'ギミックを選んでいます'}`}
+  const h=`${me}<span class="t">${t}</span>`;if(el.innerHTML!==h)el.innerHTML=h}
 /* インクの残り(線の手番だけ)。引いている間は毎フレーム更新する */
 let inkKey='';
 function syncInk(){const show=penPh()&&myTurn(),left=show?inkLeft():0,k=show+'|'+Math.round(left);if(k===inkKey)return;inkKey=k;$('inkRow').hidden=!show;if(!show)return;
@@ -1164,7 +1181,7 @@ function frame(t){
   if(match){pumpActs();turnTimer()}
   syncPieces();syncBalls();
   for(const p of world.pieces)if(p._f>0)p._f=Math.max(0,p._f-dt*5);
-  const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
+  launcher.visible=!match;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
   updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);syncGoals(dt);
   let sx=0,sy=0;if(shake.a>.01){shake.t+=dt;const r=.85+Math.random()*.3;sy=Math.sin(shake.t*78)*shake.a*r;sx=shake.big?Math.sin(shake.t*61+1.3)*shake.a*.8*r:0;shake.a*=Math.exp(-dt*(shake.big?8:12));if(shake.a<=.01)shake.big=false}
   camera.position.x+=sx;camera.position.y+=sy;renderer.render(scene,camera);camera.position.x-=sx;camera.position.y-=sy;

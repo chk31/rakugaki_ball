@@ -121,6 +121,7 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 #placeBtn{position:static;white-space:nowrap}
 .palette{pointer-events:auto;background:#fff;border:3px solid var(--ink);border-radius:20px;box-shadow:0 5px 0 var(--ink);padding:8px}
 .prow2{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.prow2 .seg{flex-shrink:0}.prow2 .seg button{flex:none}
 .prow2 .owners{flex:1;justify-content:center}
 .prow2 .owners button{width:34px;height:34px;font-size:13px}
 .menuB{min-height:40px;white-space:nowrap;padding:0 12px}
@@ -138,7 +139,7 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
   .ml{display:none}.menuB{padding:0 12px;font-size:18px}
   .prow2 .seg button{padding:0 8px;font-size:14px}
   .prow2 .owners{gap:4px}.prow2 .owners button{width:30px;height:30px;font-size:12px}
-  .palette .tool{flex:0 0 64px}.palette .tool svg{width:26px;height:26px}
+  .palette .tool{flex:0 0 64px;white-space:nowrap;font-size:12px;letter-spacing:-.03em}.palette .tool svg{width:26px;height:26px}
   .ab{width:42px;font-size:20px}.agroup{gap:4px;padding:4px}
   #placeBtn{padding:0 10px;font-size:14px}
 }
@@ -159,7 +160,6 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .plist li span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plist em{font-style:normal;font-size:12px;background:var(--yellow);border:2px solid var(--ink);border-radius:999px;padding:0 8px}
 .plist em.me{background:var(--mint)}
-.tools.wait{opacity:.55}
 /* 手番の演出と持ち時間 */
 .turnPop{position:absolute;left:50%;top:38%;z-index:8;pointer-events:none;transform:translate(-50%,-50%);display:flex;align-items:center;gap:8px;background:#fff;border:4px solid var(--ink);border-radius:999px;padding:8px 22px 8px 14px;box-shadow:0 6px 0 var(--ink);font-weight:800;font-size:24px;white-space:nowrap;opacity:0}
 .turnPop .dot{width:22px;height:22px}
@@ -210,8 +210,15 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .balls select{flex:1;font:inherit;font-size:16px;font-weight:800;color:var(--ink);border:3px solid var(--ink);border-radius:12px;padding:6px 8px;background:var(--well)}
 .ver{margin:0;text-align:center;font-size:12px;font-weight:800;color:var(--mute)}
 /* 線の手番:のこりのインク */
-.inkrow{display:flex;align-items:center;gap:8px;margin:0 2px 6px;font-weight:800;font-size:13px;white-space:nowrap}
-.inkbar{flex:1;height:14px;border:3px solid var(--ink);border-radius:999px;background:var(--well);overflow:hidden}
+.inkrow{flex:1;min-width:0;display:flex;align-items:center;gap:8px;margin:0 4px;font-weight:800;font-size:15px;white-space:nowrap}
+.inkbar{flex:1;height:18px;border:3px solid var(--ink);border-radius:999px;background:var(--well);overflow:hidden}
 .inkbar i{display:block;height:100%;background:var(--blue);transition:width .08s}
 .inkrow.empty .inkbar i{background:var(--pink)}
 #inkOk{white-space:nowrap}
+/* 試合中の下の帯:操作のないときの一言。道具の列がないときは帯を1行にする */
+.minfo{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-weight:800;font-size:15px;margin:0 4px;white-space:nowrap;overflow:hidden}
+.minfo .t{overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:5px}
+.minfo .me{font-size:12px;background:var(--mint);border:2px solid var(--ink);border-radius:999px;padding:0 8px;margin-right:4px}
+.palette.slim .prow2{margin-bottom:0}
+.palette .tools[hidden],.agroup[hidden],.actions>[hidden]{display:none}
+@media(max-width:700px){.minfo,.inkrow{font-size:13px}}

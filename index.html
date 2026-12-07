@@ -69,6 +69,7 @@
           <div class="seg" id="viewSeg"><button data-v="persp">見上げ</button><button data-v="flat">正面</button></div>
           <label class="sw" style="margin-top:12px"><input type="checkbox" id="sndOn"><i></i>効果音</label>
           <label class="sw"><input type="checkbox" id="juiceOn"><i></i>ゴールの演出(止める・揺らす)</label>
+          <div id="labBoard">
           <div class="sub">人数</div>
           <div class="seg" id="nSeg"><button data-v="2">2人</button><button data-v="3">3人</button><button data-v="4">4人</button></div>
           <div class="sub">ゴールのずらし</div>
@@ -82,6 +83,7 @@
           <div class="row" style="margin-top:12px"><button class="btn grow" id="resetSt">ギミック状態を戻す</button><button class="btn grow" id="resetTally">得点を0に</button></div>
           <div class="row" style="margin-top:8px"><button class="btn grow" id="repair">耐久を全回復</button><button class="btn grow" id="sample">サンプル盤面</button></div>
           <div class="row" style="margin-top:8px"><button class="btn grow" id="redo">やり直し</button><button class="btn p grow" id="clearAll">盤面を空にする</button></div>
+          </div>
         </div>
         <div data-s="phys" hidden>
           <div id="params" class="params"></div>
@@ -157,13 +159,14 @@
         </div>
         <button class="btn y big" id="fabShoot">撃つ!</button>
       </div>
-      <div class="palette">
+      <div class="palette" id="palette">
         <div class="prow2">
           <div class="seg" id="tabSeg"><button data-v="t">ペン</button><button data-v="g">ギミック</button></div>
           <div class="owners" id="owners"></div>
+          <div class="minfo" id="mInfo" hidden></div>
+          <div class="inkrow" id="inkRow" hidden><span class="inkbar"><i id="inkI"></i></span><b id="inkT"></b></div>
           <button class="btn menuB" id="menuB" aria-label="メニュー">☰<span class="ml"> メニュー</span></button>
         </div>
-        <div class="inkrow" id="inkRow" hidden><span class="inkbar"><i id="inkI"></i></span><b id="inkT"></b></div>
         <div class="tools" id="tools"></div>
       </div>
     </div>
