@@ -27,7 +27,7 @@ UIの文言・コメント・ドキュメントは日本語。
 6. hash & codes(`hashOf` FNV-1a、盤面コード `R1.` + Base64URL の `encode`/`decode`)
 7. three.js 描画(トゥーンシェーディング、外側に法線押し出しの輪郭線、見上げ/正面の2つのカメラ)
 8. UI(`refreshUI`、メニューウィンドウ `openSheet`、インクの残り `syncInk`)
-9. 試合(`FLOW` 6段階の定義、順番 `phaseOrder`、線の下書き `ui.draft` と `commitDraft`、行動 `act` → `applyAct`、上部の帯 `renderBanner`、勝者のカード `winFx`)とメインメニュー・オンライン(`showHome`、`netH` が `NET` からの通知を受ける)
+9. 試合(CPU `cpuThink`/`cpuStep`、画面なしの CPU どうしの試合 `cpuDuel`、`FLOW` 6段階の定義、順番 `phaseOrder`、線の下書き `ui.draft` と `commitDraft`、行動 `act` → `applyAct`、上部の帯 `renderBanner`、勝者のカード `winFx`)とメインメニュー・オンライン(`showHome`、`netH` が `NET` からの通知を受ける)
 10. pointer(線を引く `startStroke`/`moveStroke`/`endStroke`、ギミックの配置 `tryPlace`、2回クリックで置くワープ/トンネルの `ui.pend`、下書きの表示 `showDraft`)、スタンプ
 11. main loop(`frame`)
 
@@ -72,7 +72,7 @@ CDN(three.js・PeerJS)に出られない環境では、`THREE_LOCAL` `PEER_LOCAL
 
 - 1画面で完結し、ページはスクロールさせない(メニュー内だけスクロール可)。390px幅のスマホでも盤面・操作列・ペンとギミックの一覧が収まること。
 - 盤面はメイン画面。設定や検証は「☰ メニュー」のウィンドウ(タブ:試合・発射・検証・盤面・物理・保存)にまとめる。
-- 起動するとメインメニュー(オフライン対戦・オンライン対戦・ラボ)。試合中は手番の色に固定し、ラボ専用の操作(消す・盤面の作り替え・一括検証など)は止める。CPU はまだない。
+- 起動するとメインメニュー(オフライン対戦・オンライン対戦・ラボ)。試合中は手番の色に固定し、ラボ専用の操作(消す・盤面の作り替え・一括検証など)は止める。CPU はオフライン対戦だけ(`cpuThink`。考え方は docs/SPEC.md の「CPU」)。
 - 試合の状態を変えるのは必ず行動(`act`)経由にする。オンラインでは行動だけを送り合い、全員が同じ順に `applyAct` するので、ここを通さない変更は同期ずれになる。
 - 下の操作は、その場面で使う物だけを出す(使えないボタンは無効にせず隠す)。試合では発射台・発射/検証タブ・ラボ用の盤面操作を隠す。出し分けは `refreshUI` と `syncMInfo` `syncAgroup`。
 - 線はマウスでも指でもなぞって引く。試合では下書きにたまり「確定」でまとめて1つの行動として送る。

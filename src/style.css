@@ -222,3 +222,6 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .palette.slim .prow2{margin-bottom:0}
 .palette .tools[hidden],.agroup[hidden],.actions>[hidden]{display:none}
 @media(max-width:700px){.minfo,.inkrow{font-size:13px}}
+/* CPU の設定(メインメニューのオフライン対戦) */
+.seg[hidden]{display:none}
+.seg button:disabled{opacity:.3;cursor:default}

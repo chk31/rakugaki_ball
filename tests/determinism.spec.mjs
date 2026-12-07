@@ -384,3 +384,29 @@ test('試合の下の帯:その手番に使う物だけが出る(ラボ専用の
   expect(await vis()).toMatchObject({ tools: false, ink: false, info: true, undo: false, rot: false, shoot: true });
   expect(await page.locator('#fabShoot').textContent()).toContain('落とす!');
 });
+
+test('CPU:同じ盤面・同じ種なら毎回同じ手で、置ける線・ギミックを返す', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w0 = L.sampleBoard(4), out = [];
+    for (const what of ['t', 'g']) {
+      const a = L.cpuThinkNow(L.cloneWorld(w0), 1, 0, what, [5, 1, 0]), b = L.cpuThinkNow(L.cloneWorld(w0), 1, 0, what, [5, 1, 0]);
+      let ok = !!a;
+      if (a && what === 't') { let ink = 0; for (const pts of a[1]) { ok = ok && !L.validate(w0, L.makeLine({ nextId: -1 }, pts, 1)); ink += L.lenOf(pts); } ok = ok && ink <= L.RS.ink + 0.5; }
+      if (a && what === 'g') ok = !L.validate(w0, L.makePiece({ nextId: -1 }, a[0], a[1], a[2], a[3], 1, a[4]));
+      out.push([JSON.stringify(a) === JSON.stringify(b), ok]);
+    }
+    return out;
+  });
+  expect(r).toEqual([[true, true], [true, true]]);
+});
+
+test('CPU:オフライン対戦で CPU が自分の番に線とギミックを置き、試合が最後まで進む', async ({ page }) => {
+  test.setTimeout(150000);
+  await page.evaluate(() => { const L = window.__lab; L.ui.speed = 0; L.ui.cpuN = 1; L.ui.cpuLv = 0; L.ui.offTimer = false; L.showHome(null); L.startMatch(2); });
+  expect(await page.evaluate(() => window.__lab.match.cpu)).toEqual([false, true]);
+  // 人(席0)はパスし、落とす段階は落とす。CPU(席1)は自分で考えて置く
+  await page.waitForFunction(() => { const L = window.__lab, m = L.match; if (m.done) return true; if (L.FLOW[m.ph].k === 'drop') L.matchDrop(); else if (L.curPlayer() === 0) L.matchPass(); return false; }, null, { timeout: 140000, polling: 200 });
+  const kinds = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.owner === 1).map((p) => p.kind));
+  expect(kinds).toContain('line');
+  expect(kinds.some((k) => k !== 'line')).toBe(true);
+});
