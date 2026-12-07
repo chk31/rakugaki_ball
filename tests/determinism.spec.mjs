@@ -516,3 +516,15 @@ test('バンパー:やり直しゴールから打ち直した玉は、同じバ�
   });
   expect(r).toEqual([1, 0, 1]);
 });
+
+test('18点以上の玉は燃える(火の粉が出る。描画だけで、結果は変わらない)', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const L = window.__lab; L.showHome(null);
+    const a = L.addBall(L.world, 330, 380, 0, 0); a.val = L.FIRE_V - 1;
+    await new Promise((res) => setTimeout(res, 300)); const cold = L.fireN;
+    a.val = L.FIRE_V; await new Promise((res) => setTimeout(res, 300)); const hot = L.fireN;
+    return [cold, hot];
+  });
+  expect(r[0]).toBe(0);
+  expect(r[1]).toBeGreaterThan(0);
+});

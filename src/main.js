@@ -472,12 +472,31 @@ function syncPieces(){
   for(const[id,o]of pieceObjs)if(!ids.has(id)){dropObj(o);pieceObjs.delete(id)}
   for(const p of world.pieces){let o=pieceObjs.get(p.id);const sig=(isLine(p)?p.hp.filter(v=>v>0).length:0)+'|'+p.owner+'|'+p.kind;if(!o||o.sig!==sig){if(o)dropObj(o);o=buildPiece(p);o.sig=sig;scene.add(o.g);pieceObjs.set(p.id,o)}o.upd()}
 }
+/* 点の高い玉(FIRE_V 点以上)は燃える:玉のまわりの揺らめく光と、後ろへ流れて上る火の粉。描画だけ(シミュレーションには触れない) */
+const FIRE_V=18,fireP=[];
+const flameTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,0,32,32,32);
+  r.addColorStop(0,'rgba(255,250,200,1)');r.addColorStop(.3,'rgba(255,190,40,.95)');r.addColorStop(.6,'rgba(255,90,0,.7)');r.addColorStop(1,'rgba(220,20,0,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
+const fireMat=toon('#ff6a1a'),fireCol=[new THREE.Color('#fff4b0'),new THREE.Color('#ff8a1a'),new THREE.Color('#d61f00')];
+function fireSpr(op){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:flameTex,transparent:true,depthWrite:false,opacity:op}));s.renderOrder=6;return s}
+function runFire(dt){
+  for(const[,o]of ballObjs){if(!o.glow)continue;const p=o.m.position;o.fa=(o.fa||0)+dt;
+    const fl=1+Math.sin(o.fa*31)*.12+Math.sin(o.fa*17+1)*.1;o.glow.position.set(p.x,p.y+.25,p.z+.6);o.glow.scale.set(4*fl,4.6*fl,1);
+    // 火の粉:玉の進みと逆向きに少し流し、上へ上らせる
+    o.facc=(o.facc||0)+dt*(juice?70:30);const tr=o.tr,a=tr[tr.length-1],b=tr[Math.max(0,tr.length-3)],vx=a&&b?(b.x-a.x)*3:0,vy=a&&b?(b.y-a.y)*3:0;
+    while(o.facc>=1&&fireP.length<400){o.facc--;const s=fireSpr(.9),r=Math.random()*.5;s.position.set(p.x+(Math.random()-.5)*.9,p.y+(Math.random()-.5)*.9,p.z+.7);scene.add(s);
+      fireP.push({s,t:0,d:.3+Math.random()*.3,vx:vx+(Math.random()-.5)*2,vy:vy+3+Math.random()*4,s0:1.8+r})}
+    if(o.facc>=1)o.facc=0}
+  for(let i=fireP.length-1;i>=0;i--){const f=fireP[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.s);f.s.material.dispose();fireP.splice(i,1);continue}
+    f.s.position.x+=f.vx*dt;f.s.position.y+=f.vy*dt;f.vx*=.92;const sc=f.s0*(1-k*.75);f.s.scale.set(sc,sc*1.25,1);f.s.material.opacity=.9*(1-k);
+    f.s.material.color.copy(k<.5?fireCol[0].clone().lerp(fireCol[1],k*2):fireCol[1].clone().lerp(fireCol[2],(k-.5)*2))}
+}
 function syncBalls(){
   const ids=new Set(world.balls.map(b=>b.id));
-  for(const[id,o]of ballObjs)if(!ids.has(id)){scene.remove(o.m);scene.remove(o.t);if(o.lab)scene.remove(o.lab);ballObjs.delete(id)}
+  for(const[id,o]of ballObjs)if(!ids.has(id)){scene.remove(o.m);scene.remove(o.t);if(o.lab)scene.remove(o.lab);if(o.glow){scene.remove(o.glow);o.glow.material.dispose()}ballObjs.delete(id)}
   for(const b of world.balls){let o=ballObjs.get(b.id);if(!o){const m=ballMesh();const t=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff}));o={m,t,tr:[],val:1,lab:null};scene.add(m);scene.add(t);ballObjs.set(b.id,o)}
-    o.m.position.set(X(b.x),Y(b.y),b.tun?.3:1.2);o.m.material=b.proj?projMat:b.tun?tunMat:b.val>1?gold:b.boom?toon(b.boom>2?'#ff8a8a':'#ffd0d0'):ballMat;o.m.scale.setScalar(b.proj?1.25:1);
-    if(b.val!==o.val){o.val=b.val;if(o.lab)scene.remove(o.lab);o.lab=null;if(b.val>1){o.lab=textSprite('×'+b.val,'#ffd23f');o.lab.scale.set(2.4,1.2,1);scene.add(o.lab)}}
+    o.m.position.set(X(b.x),Y(b.y),b.tun?.3:1.2);const hot=b.val>=FIRE_V&&!b.tun;o.m.material=b.proj?projMat:b.tun?tunMat:hot?fireMat:b.val>1?gold:b.boom?toon(b.boom>2?'#ff8a8a':'#ffd0d0'):ballMat;o.m.scale.setScalar(b.proj?1.25:1);
+    if(b.val!==o.val){o.val=b.val;if(o.lab)scene.remove(o.lab);o.lab=null;if(b.val>1){o.lab=textSprite('×'+b.val,'#ffd23f');o.lab.scale.set(2.4,1.2,1);o.lab.renderOrder=9;o.lab.material.depthTest=false;scene.add(o.lab)}}
+    if(hot&&!o.glow){o.glow=fireSpr(.95);scene.add(o.glow);o.t.material.color.set('#ff7a1a')}else if(!hot&&o.glow){scene.remove(o.glow);o.glow.material.dispose();o.glow=null;o.t.material.color.set('#ffffff')}
     if(o.lab)o.lab.position.set(X(b.x),Y(b.y)+1.6,DEP+1.5);
     o.tr.push(new THREE.Vector3(X(b.x),Y(b.y),1.2));if(o.tr.length>14)o.tr.shift();o.t.geometry.setFromPoints(o.tr)}
 }
@@ -1486,7 +1505,7 @@ function frame(t){
   syncPieces();syncBalls();
   for(const p of world.pieces)if(p._f>0)p._f=Math.max(0,p._f-dt*5);
   launcher.visible=!match;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
-  updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);syncGoals(dt);
+  updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);runFire(dt);syncGoals(dt);
   let sx=0,sy=0;if(shake.a>.01){shake.t+=dt;const r=.85+Math.random()*.3;sy=Math.sin(shake.t*78)*shake.a*r;sx=shake.big?Math.sin(shake.t*61+1.3)*shake.a*.8*r:0;shake.a*=Math.exp(-dt*(shake.big?8:12));if(shake.a<=.01)shake.big=false}
   camera.position.x+=sx;camera.position.y+=sy;renderer.render(scene,camera);camera.position.x-=sx;camera.position.y-=sy;
 }
@@ -1496,6 +1515,6 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});
 }
