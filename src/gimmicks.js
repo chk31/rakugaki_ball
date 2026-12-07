@@ -20,7 +20,7 @@
      rnd(R,x,y)      ランダム配置での ex(R を呼ぶ回数・順を変えると、同じ種でも盤面が変わる)
    操作・描画側のフック(自由に書いてよい。シミュレーションの状態は書き換えない)
      intent(c)       置く操作 c={k,a,ca,x,y,p} → ex
-     view(v)         3D の見た目。v={p,add,mat,ghost,base,L,d,rz,cx,cy}。毎フレームの更新関数を返す(なければ何もしない)
+     view(v)         3D の見た目。v={p,add,mat,ghost,base,ol,L,d,rz,cx,cy}(ol は輪郭線の指定。M(geo,mat,ol) に渡す)。毎フレームの更新関数を返す(なければ何もしない)
      aimView(obj,cd) 置く前に向きなどを見せる
      face(c,x0,x1) / faceKey() そのギミックを選んでいる間、盤面の絵に描き足す(置けない範囲など)と、描き直すきっかけの値
      icon(c,st)      道具ボタンの絵(SVG の中身)。c は持ち主の色
@@ -31,8 +31,14 @@
      cpu.cand(C,x,y,Rn)  候補の {ex, ctl}(ctl は直すときに使う形の元)
      cpu.mut(C,c,Rn,j)   直し方をまるごと決める(トンネル)
      cpu.tweak(n,Rn)     直し方の一つ(大砲の撃つ向き)
+   その他
+     stage           ステージギミック:プレイヤーは置けない(試合の始めに盤面が置く)。持ち主は -1(だれのものでもない)。ラボでは置ける
 */
 const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
+const FAN_R=13,FAN_L=160,FAN_W=28,FAN_A=2600;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500より強い)
+const SPLIT_V=160,SPLIT_MAX=120;                           // 分裂ゲート:左右に分ける速さ、盤面の玉の数の上限(これ以上は割れない)
+const BH_R=95,BH_A=3200,BH_DRAG=.985,BH_CORE=20,BH_FP=22,BH_MAX=3;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限
+const COIN_R=12,COIN_V=15,COIN_N=3;                        // コイン:半径、玉に足す点、試合で最初に置く数
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
 const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
 const hasExit=p=>p.st.pts.length>1;   // トンネルの道に出口があるか
@@ -59,7 +65,7 @@ const GIM={
     fp:p=>[[p.x,p.y,p.x,p.y,BUMP_H*1.42+3]],
     shapes(p){const x=p.x,y=p.y,d=dirOf(p.a),h=BUMP_H,o={pid:p.id,bump:1},c=[[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>[x+d[0]*u-d[1]*v,y+d[1]*u+d[0]*v]);return c.map((q,i)=>{const r=c[(i+1)%4];return S(q[0],q[1],r[0],r[1],3,o)})},
     hit(w,b,p){if(!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
-    view({p,add,mat,ghost,rz}){const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const t=add(M(new THREE.TorusGeometry(.7,.25,10,20),ghost?mat:white,ol));t.position.z=2.3;return()=>{const s=1+(p._f||0)*.35;t.scale.set(s,s,1)}},
+    view({ol,p,add,mat,ghost,rz}){const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const t=add(M(new THREE.TorusGeometry(.7,.25,10,20),ghost?mat:white,ol));t.position.z=2.3;return()=>{const s=1+(p._f||0)*.35;t.scale.set(s,s,1)}},
     hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><circle cx="20" cy="20" r="5" fill="#fff" ${st}/>`},
 
@@ -72,7 +78,7 @@ const GIM={
       c.fillStyle='rgba(29,37,80,.13)';c.fillRect(x0,y,x1-x0,GYB-y);c.strokeStyle='rgba(29,37,80,.55)';c.lineWidth=3;c.setLineDash([12,8]);c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.setLineDash([]);
       c.fillStyle='rgba(29,37,80,.7)';c.font='800 22px "M PLUS Rounded 1c",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('×3ゲートはここに置けません',W/2,(y+GYB)/2)},
     check(c){if(RS.gateLow>0){const fp=fpOf(c),lim=H*(1-RS.gateLow);if(fp[0][1]>lim||fp[0][3]>lim)return'×3ゲートは盤面の下'+frac(RS.gateLow)+'に置けません'}return''},
-    view({add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と光の帯、倍率の札
+    view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と光の帯、倍率の札
       const e=[L(cx-d[0]*GATE_H,cy-d[1]*GATE_H),L(cx+d[0]*GATE_H,cy+d[1]*GATE_H)],dx=e[1][0]-e[0][0],dy=e[1][1]-e[0][1],Ln=Math.sqrt(dx*dx+dy*dy)||1,ux=dx/Ln,uy=dy/Ln,ex0=e[0][0]-ux*.3,ey0=e[0][1]-uy*.3,ex1=e[1][0]+ux*.3,ey1=e[1][1]+uy*.3;
       for(const[px,py]of[[ex0,ey0],[ex1,ey1]]){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
       const band=add(localCap(ex0*10,-ey0*10,ex1*10,-ey1*10,4,ghost?base:toon('#ffd23f',{transparent:true,opacity:.55}),false));band.position.z=.3;
@@ -97,7 +103,7 @@ const GIM={
     ready:hasExit,
     rnd:(R,x,y)=>({pts:strokeOf([[x,y],clampPt(x+Math.floor(R()*121)-60,y+Math.floor(R()*121)-30),clampPt(x+Math.floor(R()*201)-100,y+40+Math.floor(R()*160))].map(q=>[Math.round(q[0]),Math.round(q[1])]),RS.tunInk)}),
     intent:c=>({pts:c.p.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[0,0])}),
-    view({p,add,mat,ghost,base,L,cx,cy}){ // 入口(上向きの口)と出口(下向きの口)の枠、なぞった道に沿った透明な管
+    view({ol,p,add,mat,ghost,base,L,cx,cy}){ // 入口(上向きの口)と出口(下向きの口)の枠、なぞった道に沿った透明な管
       const frame=(ex,ey,down)=>{const a=L(ex-TUN_H,ey),b2=L(ex+TUN_H,ey);const hole=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,8,ghost?base:navy,false));hole.scale.z=.25;const rim=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,10.5,mat,ol));rim.scale.z=.18;rim.position.z=-.05;
         if(down){const ar=add(arrowMesh(ghost?mat:white)),c=L(ex,ey);ar.position.set(c[0],c[1],1.2);ar.rotation.z=-Math.PI/2;ar.scale.setScalar(.7)}};   // 出口には下向きの矢印
       frame(cx,cy,false);
@@ -126,7 +132,7 @@ const GIM={
     reset(p){p.st.load=0;p.st.t=0},
     rnd:R=>({a:60+Math.floor(R()*61)}),
     intent:c=>({a:c.ca%120}),
-    view({p,add,mat,ghost}){ // 台座と砲身。玉が入ると砲身が膨らむ
+    view({ol,p,add,mat,ghost}){ // 台座と砲身。玉が入ると砲身が膨らむ
       const R=CAN_R/10;add(M(cylGeo(R,1.2),mat,ol));const piv=add(new THREE.Group());piv.position.z=1.6;
       const barrel=localCap(0,0,R*10+13,0,6.5,ghost?mat:navy,ol);piv.add(barrel);const mz=M(new THREE.TorusGeometry(.55,.2,8,16),ghost?mat:white,ol);mz.rotation.y=Math.PI/2;mz.position.set(R+1.3,0,1.2);piv.add(mz);
       const dome=add(M(new THREE.SphereGeometry(R*.55,18,12),ghost?mat:white,ol));dome.position.z=1.4;
@@ -138,7 +144,69 @@ const GIM={
       ar.add(thickLine([[e[0]-d[0]*h+n[0]*h*.7,e[1]-d[1]*h+n[1]*h*.7],e,[e[0]-d[0]*h-n[0]*h*.7,e[1]-d[1]*h-n[1]*h*.7]],0x1d2550,.9));obj.g.add(ar)},
     fx:{canIn:e=>SFX.play('canIn',{x:e.x}),canFire(e){const q=R120[e.a];boom(e.x+q[0]*34,e.y+q[1]*34);SFX.play('canFire',{x:e.x})}},
     icon:(c,st)=>`<circle cx="15" cy="22" r="10" fill="${c}" ${st}/><rect x="15" y="17" width="20" height="10" rx="4" fill="#1d2550"/><circle cx="15" cy="22" r="4" fill="#fff" ${st}/>`,
-    cpu:{cand:(C,x,y,Rn)=>({ex:{a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]}}),tweak(n,Rn){n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)))}}}
+    cpu:{cand:(C,x,y,Rn)=>({ex:{a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]}}),tweak(n,Rn){n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)))}}},
+
+  /* 送風機:向いている方向へ、帯の中の玉を押し続ける(玉の速さに毎サブステップ FAN_A×DT を足す)。本体には当たる */
+  fan:{name:'送風機',rot:1,
+    fp:p=>[[p.x,p.y,p.x,p.y,FAN_R+3]],
+    shapes:p=>[C(p.x,p.y,FAN_R,{pid:p.id})],
+    pass(w,b,p){if(b.proj)return false;const d=dirOf(p.a);if(inBand(b,p,d,FAN_L,FAN_W)){b.vx+=d[0]*FAN_A*DT;b.vy+=d[1]*FAN_A*DT}return false},
+    view({ol,p,add,mat,ghost,base,rz}){ // 台と回る羽根、風の帯(流れる縞)
+      add(M(cylGeo(FAN_R/10,1.4),mat,ol));const piv=add(new THREE.Group());piv.position.z=1.9;piv.rotation.z=rz;
+      const hub=new THREE.Group();hub.rotation.y=Math.PI/2;piv.add(hub);
+      for(let i=0;i<3;i++){const bl=M(boxGeo(.35,1.1,.12),ghost?mat:white,ol);bl.position.set(0,.55,0);const arm=new THREE.Group();arm.rotation.z=i*Math.PI*2/3;arm.add(bl);hub.add(arm)}
+      const zone=new THREE.Mesh(new THREE.PlaneGeometry(FAN_L/10,FAN_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#bfe9ff',transparent:true,opacity:.28,depthWrite:false}));zone.position.set(FAN_L/20,0,.08);piv.add(zone);
+      const st=[];for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.18),ghost?base:new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.8,depthWrite:false}));m.position.set(0,(i-1.5)*1.2,.1);piv.add(m);st.push(m)}
+      return()=>{const t=performance.now()/1000;hub.rotation.x=t*14;st.forEach((m,i)=>{const u=((t*1.2+i*.37)%1);m.position.x=1.2+u*(FAN_L/10-1.6);if(!ghost)m.material.opacity=.8*(1-u)})}},
+    icon:(c,st)=>`<circle cx="12" cy="20" r="8" fill="${c}" ${st}/><path d="M12 13 L14 20 L12 27 L10 20 Z" fill="#fff" ${st}/><path d="M22 14 H35 M22 20 H37 M22 26 H35" stroke="#5aa9e6" stroke-width="3" stroke-linecap="round"/>`},
+
+  /* 分裂ゲート:当たり判定なし。玉が棒の上を通ると、同じ点の玉が2つに割れ、棒の向きに左右へ分かれる(1つのゲートにつき1回) */
+  split:{name:'分裂ゲート',rot:1,
+    fp(p){const d=dirOf(p.a),x=p.x,y=p.y;return[[x-d[0]*GATE_H,y-d[1]*GATE_H,x+d[0]*GATE_H,y+d[1]*GATE_H,8]]},
+    pass(w,b,p){if(b.got.includes(p.id))return false;const d=dirOf(p.a);
+      if(ptSeg(b.x,b.y,p.x-d[0]*GATE_H,p.y-d[1]*GATE_H,p.x+d[0]*GATE_H,p.y+d[1]*GATE_H)>=12)return false;
+      b.got.push(p.id);if(w.balls.length>=SPLIT_MAX)return false;
+      const c=addBall(w,b.x,b.y,b.vx+d[0]*SPLIT_V,b.vy+d[1]*SPLIT_V);c.val=b.val;c.got=b.got.slice();c.bg=b.bg.slice();c.rf=b.rf|0;c.tn=b.tn|0;c.bh=b.bh|0;
+      b.vx-=d[0]*SPLIT_V;b.vy-=d[1]*SPLIT_V;w.ev.push({t:'split',x:p.x,y:p.y});return false},
+    view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と、緑の帯
+      const e=[L(cx-d[0]*GATE_H,cy-d[1]*GATE_H),L(cx+d[0]*GATE_H,cy+d[1]*GATE_H)];
+      for(const[px,py]of e){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
+      const band=add(localCap(e[0][0]*10,-e[0][1]*10,e[1][0]*10,-e[1][1]*10,4,ghost?base:toon('#7ee0c3',{transparent:true,opacity:.6}),false));band.position.z=.3;
+      const tag=add(textSprite('分裂','#7ee0c3'));tag.position.set(0,0,DEP+1.4);tag.scale.set(2.6,1.3,1)},
+    fx:{split(e){floaty(e.x,e.y-16,'分裂!','#2fbf8f');SFX.play('gate',{x:e.x,v:2})}},
+    icon:(c,st)=>`<rect x="4" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><rect x="31" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><path d="M20 30 V21 M20 21 L13 12 M20 21 L27 12" stroke="#1d2550" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="13" cy="11" r="3" fill="#7ee0c3" ${st}/><circle cx="27" cy="11" r="3" fill="#7ee0c3" ${st}/>`},
+
+  /* ブラックホール:半径 BH_R の中の玉を中心へ引き寄せる(少し減速させるので渦を巻いて落ちる)。中心(BH_CORE)まで来た玉は、置いた人のゴールの真上(発射レールの高さ)から落とし直す。
+     1つの玉は BH_MAX 回まで(それ以降は引き寄せるだけ)。当たり判定なし */
+  hole:{name:'ブラックホール',
+    fp:p=>[[p.x,p.y,p.x,p.y,BH_FP]],
+    pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;if(d2>=BH_R*BH_R)return false;const d=Math.sqrt(d2);
+      if(d<BH_CORE&&(b.bh|0)<BH_MAX){const nx=Math.round(goalMid(w,p.owner));w.ev.push({t:'hole',x:p.x,y:p.y,nx,ny:RAILY,p:p.owner});
+        b.x=nx;b.y=RAILY;b.vx=0;b.vy=RS.drop;b.bh=(b.bh|0)+1;b.hs=b.age;b.pt=[];b.ct=[];return true}
+      if(d>1e-9){const k=BH_A*DT*(1-d/BH_R);b.vx=b.vx*BH_DRAG+dx/d*k;b.vy=b.vy*BH_DRAG+dy/d*k}return false},   // 引き寄せながら少しずつ減速させ、渦を巻いて落ちていくように
+    view({ol,p,add,ghost,base}){ // 黒い穴と、回る降着円盤
+      const core=add(M(new THREE.SphereGeometry(1.5,20,14),ghost?base:toon('#140f2a'),ol));core.position.z=.6;core.scale.z=.35;
+      const ring=add(new THREE.Mesh(new THREE.RingGeometry(1.8,BH_R/10,48,1),ghost?base:new THREE.MeshBasicMaterial({color:'#7b5cff',transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide})));ring.position.z=.06;
+      const disk=add(new THREE.Mesh(new THREE.TorusGeometry(2.3,.32,8,40),ghost?base:toon(p.owner>=0?PC[p.owner]:'#7b5cff')));disk.position.z=.8;
+      const arms=[];for(let i=0;i<3;i++){const a=add(new THREE.Mesh(new THREE.TorusGeometry(3.6+i*1.6,.08,4,40,Math.PI*.7),ghost?base:new THREE.MeshBasicMaterial({color:'#b9a6ff',transparent:true,opacity:.6})));a.position.z=.3;arms.push(a)}
+      return()=>{const t=performance.now()/1000;disk.rotation.z=t*3;arms.forEach((a,i)=>{a.rotation.z=-t*(1.6-i*.35)+i*2})}},
+    fx:{hole(e){boom(e.x,e.y);floaty(e.nx,e.ny+24,'↓','#7b5cff');SFX.play('tunIn',{x:e.x})}},
+    icon:(c,st)=>`<circle cx="20" cy="20" r="15" fill="#7b5cff" opacity=".25"/><path d="M20 6 A14 14 0 0 1 34 20" stroke="${c}" stroke-width="3" fill="none"/><path d="M20 34 A14 14 0 0 1 6 20" stroke="${c}" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="8" fill="#140f2a" ${st}/>`},
+
+  /* コイン(ステージギミック):試合の始めに盤面が置く。最初に触れた玉の点に COIN_V を足して消える。当たり判定なし */
+  coin:{name:'コイン',stage:1,
+    fp:p=>[[p.x,p.y,p.x,p.y,COIN_R+2]],
+    pass(w,b,p){if(p.hp<=0)return false;const dx=b.x-p.x,dy=b.y-p.y,r=COIN_R+BR;if(dx*dx+dy*dy>=r*r)return false;
+      b.val+=COIN_V;p.hp=0;w.ev.push({t:'coin',x:p.x,y:p.y,v:b.val});return false},
+    view({ol,add,ghost,base}){ // 金色の円盤が回る
+      const piv=add(new THREE.Group());piv.position.z=1.8;const c=M(new THREE.CylinderGeometry(COIN_R/10,COIN_R/10,.35,28),ghost?base:toon('#ffd23f'),ol);c.rotation.x=Math.PI/2;piv.add(c);
+      const tag=add(textSprite('+'+COIN_V,'#ffd23f'));tag.position.set(0,0,DEP+1.6);tag.scale.set(2.2,1.1,1);
+      return()=>{piv.rotation.z=performance.now()/1000*3}},
+    fx:{coin(e){floaty(e.x,e.y-16,'+'+COIN_V+'!','#ffb800');debris(e.x,e.y,'#ffd23f',12);SFX.play('gate',{x:e.x,v:e.v})}},
+    icon:()=>`<circle cx="20" cy="20" r="14" fill="#ffd23f" stroke="#1d2550" stroke-width="2.5"/><circle cx="20" cy="20" r="9" fill="none" stroke="#e0a800" stroke-width="2.5"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#1d2550">+</text>`}
 };
+/* 範囲に力をかけるギミックの共通部分:玉が向き d の帯(長さ L、半幅 hw)の中にいるか */
+const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*d[1]+ry*d[0];return u>0&&u<L&&v<hw&&v>-hw};
 // ギミックの共通の入口(定義にないフックは何もしない)
 const gReady=p=>{const g=GIM[p.kind];return!g||!g.ready||g.ready(p)};
+const GIM_PLAY=Object.keys(GIM).filter(k=>!GIM[k].stage);   // プレイヤーが置けるギミック

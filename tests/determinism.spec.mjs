@@ -142,7 +142,7 @@ test('試合:6段階の流れを最後まで進められる', async ({ page }) =
 
 test('試合:線は1回に引ける長さまで、何本に分けて引いてもよい', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.offTimer = false; L.startMatch(2);
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.offTimer = false; L.ui.coins = false; L.startMatch(2);   // 置いた数を数えるのでステージのコインはなし
     const m = L.match, S = (poly) => L.strokeOf(poly), tk = () => m.ph * 100 + m.turn;
     const ink = L.RS.ink;
     // 3本で長さの上限を超える → 置けない
@@ -204,6 +204,7 @@ test('メニューからラボ・オフライン対戦に入って線を引け�
   test.skip(isMobile, 'マウスでなぞる操作のテスト');
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.evaluate(() => { window.__lab.ui.coins = false; });   // 置いた数を数えるのでステージのコインはなし
   const draw = async () => {
     const [a, b] = await page.evaluate(() => [window.__lab.proj(150, 300), window.__lab.proj(330, 330)]);
     await page.mouse.move(a[0], a[1]); await page.mouse.down();
@@ -316,7 +317,7 @@ test('×3の玉:バンパーの得点にも倍率が効き、やり直しゴー�
 
 test('試合:ギミックは全員が同時に置き、置き場所が被った人どうしは置けない(設定で順番にも戻せる)', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.startMatch(3);
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false; L.startMatch(3);
     const m = L.match, tk = () => m.ph * 100 + m.turn;
     while (m.ph === 0) L.matchPass();
     // 1人目と2人目は重なる置き方(バンパーと×3ゲート)、3人目は離れた場所
@@ -541,4 +542,54 @@ test('早送り:玉の数が変わらない間は再生が速くなる(結果は
   expect(b.mx).toBe(1);
   expect(a.t).toEqual(b.t);
   expect(a.m).toEqual([1, 2, 4, 8]);
+});
+
+test('新しいギミック:送風機は帯の中の玉を押す・分裂ゲートで玉が2つに・ブラックホールは置いた人のゴールの上から落とし直す・コインで玉に+15', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, out = {};
+    const run = (w, n) => { let k = 0; const ev = []; while (k < n && w.balls.length) { L.tick(w); for (const e of w.ev) ev.push(e.t); w.ev.length = 0; w.done.length = 0; k++; } return ev; };
+    // 送風機(上向き=90)の帯の中に落とした玉は、送風機なしより上にいる
+    const yAt = (fan) => { const w = L.newWorld(2); if (fan) w.pieces.push(L.makePiece(w, 'fan', 90, 270, 600, 0)); const b = L.addBall(w, 270, 480, 0, 0); run(w, 20); return b.y; };
+    out.fan = [yAt(true), yAt(false)];
+    // 分裂ゲート(横向き)を通ると2つになり、点は同じ
+    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'split', 0, 270, 300, 0)); const b = L.addBall(w, 270, 260, 0, 200); b.val = 3; const ev = run(w, 10);
+      out.split = [w.balls.length, w.balls.map((x) => x.val), ev.filter((t) => t === 'split').length, Math.sign(w.balls[0].vx) !== Math.sign(w.balls[1].vx)]; }
+    // ブラックホール:中心へ吸い込まれた玉は、置いた人(席1)のゴールの真上に戻る
+    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'hole', 0, 270, 400, 1)); const b = L.addBall(w, 300, 370, 0, 0); let k = 0, at = null;
+      while (k < 120 && !at) { L.tick(w); if (w.ev.some((e) => e.t === 'hole')) at = [Math.round(b.x), Math.round(b.y), b.bh]; w.ev.length = 0; k++; }
+      const gm = (() => { const s = L.gOwn ? [0, 1].find((i) => L.gOwn(w, i) === 1) : 1; return s; })();
+      out.hole = { at, slot: gm }; }
+    // コイン:触れた玉の点に+15、コインは消える。持ち主はだれでもない(-1)。プレイヤーは置けない
+    { const w = L.newWorld(2); const c = L.makePiece(w, 'coin', 0, 270, 300, 1); w.pieces.push(c); const b = L.addBall(w, 270, 250, 0, 200); run(w, 30);
+      out.coin = [c.owner, b.val, w.pieces.length]; }
+    // 試合:種からコインを3枚(同じ種なら同じ位置)。コインを置く行動は受け付けない
+    L.ui.coins = true; L.showHome(null);
+    L.startMatch(0, { N: 2, seed: 99, wseed: 1, gap: 18, coins: 3 }); const a = JSON.stringify(L.world.pieces.map((p) => [p.kind, p.x, p.y, p.owner]));
+    L.startMatch(0, { N: 2, seed: 99, wseed: 1, gap: 18, coins: 3 }); const b2 = JSON.stringify(L.world.pieces.map((p) => [p.kind, p.x, p.y, p.owner]));
+    out.match = [L.world.pieces.filter((p) => p.kind === 'coin').length, a === b2, L.world.pieces.every((p) => p.owner === -1)];
+    const code = L.decode(L.encode(L.world, [0, 1])).w; out.code = code.pieces.map((p) => [p.kind, p.owner]);
+    return out;
+  });
+  expect(r.fan[0]).toBeLessThan(r.fan[1] - 20);
+  expect(r.split).toEqual([2, [3, 3], 1, true]);
+  expect(r.hole.at).not.toBeNull();
+  expect(r.hole.at[1]).toBeLessThan(50);   // 上(RAILY=40)から落とし直す(同じティックの残りのサブステップで少し落ちる)
+  expect(r.hole.at[2]).toBe(1);
+  expect(r.coin).toEqual([-1, 16, 0]);
+  expect(r.match).toEqual([3, true, true]);
+  expect(r.code).toEqual([['coin', -1], ['coin', -1], ['coin', -1]]);
+});
+
+test('どのギミックも描画でエラーを出さない', async ({ page }) => {
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  const kinds = await page.evaluate(() => {
+    const L = window.__lab, w = L.world, ks = Object.keys(L.GIM);
+    ks.forEach((k, i) => { const x = 90 + (i % 4) * 120, y = 220 + Math.floor(i / 4) * 200;
+      w.pieces.push(L.makePiece(w, k, 0, x, y, 0)); });
+    L.changed(); return ks;
+  });
+  await page.waitForTimeout(600);
+  expect(kinds.length).toBeGreaterThanOrEqual(8);
+  expect(errs).toEqual([]);
 });
