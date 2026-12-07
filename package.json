@@ -1,0 +1,17 @@
+{
+  "name": "rakugaki-ball",
+  "version": "0.1.0",
+  "private": true,
+  "description": "玉取りパチンコ らくがきボール(線を引いて遊ぶ版)",
+  "type": "module",
+  "scripts": {
+    "dev": "http-server -p 4173 -c-1 .",
+    "test": "playwright test --trace off",
+    "test:chromium": "playwright test --project=chromium --trace off"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0",
+    "http-server": "^14.1.1",
+    "peer": "^1.0.2"
+  }
+}

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>らくがきボール</title>
+<meta name="description" content="線を引いてギミックを置き、玉の行方を競う玉取りパチンコ">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<div class="app">
+  <section class="stage" id="stage">
+    <div id="view"></div>
+    <div class="win" id="win" hidden>
+      <div class="winHead">
+        <div class="wtabs" id="wtabs"><button data-s="match">試合</button><button data-s="shoot">発射</button><button data-s="bulk">検証</button><button data-s="board">盤面</button><button data-s="phys">物理</button><button data-s="save">保存</button></div>
+        <button class="btn x" id="winClose" aria-label="閉じる">×</button>
+      </div>
+      <div class="winBody">
+        <div data-s="match" hidden>
+          <div class="sub" style="margin-top:0">1ゲームの流れ</div>
+          <ol class="flow">
+            <li>線を1人3回(1回ずつ交代、1回に引ける長さは決まっている)</li>
+            <li>ギミックを1人1つ</li>
+            <li>ランダムに10球</li>
+            <li>ギミックを1人1つ</li>
+            <li>線を1人3回</li>
+            <li>ランダムに15球</li>
+          </ol>
+          <p class="note">先手は試合ごとにランダム。後半(4〜5)は順番が逆になります。線は一筆書きでなくてもよく、のこりの長さの分だけ何本でも引けます。引き終えたら「確定」。</p>
+          <div class="row" style="margin-top:10px"><button class="btn y grow" id="mHome">メインメニューへ</button></div>
+          <p class="ver" id="verM"></p>
+        </div>
+        <div data-s="shoot" hidden>
+          <div class="sub" style="margin-top:0">発射のしかた</div>
+          <div class="seg" id="modeSeg"><button data-v="timing">タイミング</button><button data-v="pick">段を指定</button></div>
+          <div id="timingBox">
+            <div class="sub">発射台の往復の速さ</div>
+            <div class="seg" id="sweepSeg"><button data-v="6">ゆっくり</button><button data-v="3">ふつう</button><button data-v="2">はやい</button></div>
+          </div>
+          <div id="pickBox" hidden>
+            <label class="rng" style="margin-top:12px">段<input type="range" id="pos" min="0" max="32" value="16"><output id="posO"></output></label>
+            <div class="sub">発射台の向き(横に流れる向き)</div>
+            <div class="seg" id="dirSeg"><button data-v="-1">← 左向き</button><button data-v="1">右向き →</button></div>
+          </div>
+          <label class="sw" style="margin-top:14px"><input type="checkbox" id="rdOn"><i></i>発射でランダムに落とす</label>
+          <label class="rng"><span>個数</span><input type="range" id="rdN" min="1" max="40" value="10"><output id="rdNO"></output></label>
+          <div class="sub">落とす間隔</div>
+          <div class="seg" id="rdGapSeg"><button data-v="0">同時</button><button data-v="6">0.1秒</button><button data-v="18">0.3秒</button><button data-v="60">1秒</button></div>
+          <div class="sub">照準ガイド</div>
+          <div class="seg" id="guideSeg"><button data-v="full">全軌道</button><button data-v="first">最初の衝突まで</button><button data-v="none">なし</button></div>
+          <div class="sub">再生速度</div>
+          <div class="seg" id="speedSeg"><button data-v="0.5">×0.5</button><button data-v="1">×1</button><button data-v="4">×4</button><button data-v="0">結果だけ</button></div>
+          <div class="row" style="margin-top:12px;justify-content:space-between">
+            <label class="chk"><input type="checkbox" id="restore">撃ったら盤面を戻す</label>
+            <button class="btn" id="clrGhost">ゴースト消去</button>
+          </div>
+        </div>
+        <div data-s="bulk" hidden>
+          <canvas id="bulk" width="330" height="80"></canvas>
+          <div class="prog"><i id="progI"></i></div>
+          <div class="legend" id="legend"></div>
+          <div class="row" style="margin-top:10px"><button class="btn m grow" id="bulkRun">検証する</button></div>
+        </div>
+        <div data-s="board" hidden>
+          <div class="sub" style="margin-top:0">視点</div>
+          <div class="seg" id="viewSeg"><button data-v="persp">見上げ</button><button data-v="flat">正面</button></div>
+          <label class="sw" style="margin-top:12px"><input type="checkbox" id="sndOn"><i></i>効果音</label>
+          <label class="sw"><input type="checkbox" id="juiceOn"><i></i>ゴールの演出(止める・揺らす)</label>
+          <div class="sub">人数</div>
+          <div class="seg" id="nSeg"><button data-v="2">2人</button><button data-v="3">3人</button><button data-v="4">4人</button></div>
+          <div class="sub">ゴールのずらし</div>
+          <div class="seg" id="shiftSeg"></div>
+          <label class="chk" style="margin-top:12px"><input type="checkbox" id="goalBlk">ゴールを塞ぐ配置を禁止する</label>
+          <div class="sub">ランダム配置</div>
+          <div class="row nowrap"><div class="seg grow" id="rndSeg"><button data-v="6">6個</button><button data-v="12">12個</button><button data-v="18">18個</button></div><button class="btn y" id="rndB">ランダム配置</button></div>
+          <label class="chk" style="margin-top:8px"><input type="checkbox" id="rndG" checked>ギミックも混ぜる</label>
+          <div class="sub">爆発の乱数シード</div>
+          <div class="row"><div class="dirline" id="seedTxt"></div><button class="btn" id="seedB">シードを変える</button></div>
+          <div class="row" style="margin-top:12px"><button class="btn grow" id="resetSt">ギミック状態を戻す</button><button class="btn grow" id="resetTally">得点を0に</button></div>
+          <div class="row" style="margin-top:8px"><button class="btn grow" id="repair">耐久を全回復</button><button class="btn grow" id="sample">サンプル盤面</button></div>
+          <div class="row" style="margin-top:8px"><button class="btn grow" id="redo">やり直し</button><button class="btn p grow" id="clearAll">盤面を空にする</button></div>
+        </div>
+        <div data-s="phys" hidden>
+          <div id="params" class="params"></div>
+          <div class="row" style="margin-top:10px"><button class="btn grow" id="paramReset">物理定数を初期値に戻す</button></div>
+        </div>
+        <div data-s="save" hidden>
+          <div class="sub" style="margin-top:0">盤面コード</div>
+          <textarea id="code" spellcheck="false" aria-label="盤面コード"></textarea>
+          <div class="row" style="margin-top:8px"><button class="btn b grow" id="exportB">書き出し</button><button class="btn grow" id="importB">読み込み</button></div>
+          <p class="note" id="codeMsg"></p>
+          <div class="sub">このブラウザに保存</div>
+          <div class="row"><input type="text" id="saveName" class="grow" placeholder="盤面の名前" maxlength="30"><button class="btn y" id="saveB">保存</button></div>
+          <div class="saves" id="saves"></div>
+          <p class="kbd" id="hashTxt"></p>
+          <p class="kbd">ドラッグ 線を引く/Enter 線を確定/Space 発射/R・E・ホイール 回転/Ctrl+Z 取り消し/V 視点切り替え/Esc 閉じる</p>
+        </div>
+      </div>
+    </div>
+    <div class="banner" id="banner" hidden></div>
+    <div class="home" id="home" hidden>
+      <div class="homeCard">
+        <h1 class="logo">らくがきボール</h1>
+        <div data-h="top">
+          <button class="btn y big wide" data-go="off">オフライン対戦</button>
+          <button class="btn b big wide" data-go="on">オンライン対戦</button>
+          <button class="btn big wide" data-go="lab">ラボ</button>
+          <p class="ver" id="verT"></p>
+        </div>
+        <div data-h="off" hidden>
+          <div class="sub">人数(1台で交代して遊ぶ)</div>
+          <div class="seg" id="hNSeg"><button data-v="2">2人</button><button data-v="3">3人</button><button data-v="4">4人</button></div>
+          <label class="sw"><input type="checkbox" id="hTimer" checked><i></i>持ち時間 1手30秒</label>
+          <label class="sw"><input type="checkbox" id="hSimG" checked><i></i>ギミックは同時に置く</label>
+          <div class="balls"><span>落とす玉の数</span><label>1回目<select id="hB1"></select></label><label>2回目<select id="hB2"></select></label></div>
+          <button class="btn y big wide" id="hOffStart">はじめる</button>
+          <button class="btn wide" data-go="top">もどる</button>
+        </div>
+        <div data-h="on" hidden>
+          <label class="fld"><span>表示名</span><input type="text" id="hName" maxlength="10" placeholder="なまえ" autocomplete="nickname"></label>
+          <label class="fld"><span>部屋コード(4桁の数字)</span><input type="text" id="hCode" inputmode="numeric" maxlength="4" placeholder="1234" autocomplete="off"></label>
+          <p class="note">同じコードを入れた人どうしで対戦します。最初に入った人がホストです。</p>
+          <button class="btn b big wide" id="hJoin">参加する</button>
+          <p class="note err" id="hMsg"></p>
+          <button class="btn wide" data-go="top">もどる</button>
+        </div>
+        <div data-h="lobby" hidden>
+          <div class="lobbyHead"><span>部屋 <b id="lCode"></b></span><span id="lCount"></span></div>
+          <ul class="plist" id="lList"></ul>
+          <div id="lBalls"><label class="sw"><input type="checkbox" id="lSimG" checked><i></i>ギミックは同時に置く</label><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div></div>
+          <button class="btn y big wide" id="lStart">開始する</button>
+          <p class="note" id="lMsg"></p>
+          <button class="btn wide" id="lLeave">抜ける</button>
+        </div>
+      </div>
+    </div>
+    <div class="turnPop" id="turnPop" hidden></div>
+    <div class="stampPal" id="stampPal" hidden></div>
+    <div class="winPop" id="winPop" hidden>
+      <div class="confetti" id="confetti"></div>
+      <div class="winCard"><div class="crown">🏆</div><div class="wtitle"></div><ol class="rank"></ol><button class="btn y wide" id="winOk">OK</button></div>
+    </div>
+    <div class="toast info" id="hint" hidden></div>
+    <div class="toast" id="status" hidden></div>
+    <div class="bottom" id="bottom">
+      <div class="actions">
+        <div class="agroup">
+          <button class="btn ab" id="rotL" aria-label="左に回す" title="左に回す (E)">⟲</button>
+          <button class="btn ab" id="rotR" aria-label="右に回す" title="右に回す (R)">⟳</button>
+          <button class="btn ab" id="undo" aria-label="取り消し" title="取り消し (Ctrl+Z)">↶</button>
+          <button class="btn m" id="placeBtn">ここに置く</button>
+          <button class="btn m" id="inkOk" hidden>確定</button>
+          <button class="btn ab" id="stampB" aria-label="スタンプ" title="スタンプ" hidden>😀</button>
+        </div>
+        <button class="btn y big" id="fabShoot">撃つ!</button>
+      </div>
+      <div class="palette">
+        <div class="prow2">
+          <div class="seg" id="tabSeg"><button data-v="t">ペン</button><button data-v="g">ギミック</button></div>
+          <div class="owners" id="owners"></div>
+          <button class="btn menuB" id="menuB" aria-label="メニュー">☰<span class="ml"> メニュー</span></button>
+        </div>
+        <div class="inkrow" id="inkRow" hidden><span class="inkbar"><i id="inkI"></i></span><b id="inkT"></b></div>
+        <div class="tools" id="tools"></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="src/tables.js"></script>
+<script src="src/sound.js"></script>
+<script src="src/net.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

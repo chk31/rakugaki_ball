@@ -1,0 +1,165 @@
+/* オンライン対戦の通信。
+   - WebRTC のデータチャネルで直接つなぐ(つながらない回線では TURN サーバーが中継する)。
+   - 最初の接続相手を見つける仲介(シグナリング)には PeerJS の公開サーバーを使う。
+   - 部屋コード4桁から決まる ID を最初に取った人がホストになり、後から来た人はホストにつなぐ(星形)。
+   - 試合の行動は全員がホストに送り、ホストが届いた順に全員へ配る。全員が同じ順に適用するので結果がそろう。
+   シミュレーションには触れない(main.js の netH に届いたものを渡すだけ)。 */
+(function () {
+  'use strict';
+  const ICE = [
+    { urls: 'stun:stun.relay.metered.ca:80' },
+    { urls: 'turn:global.relay.metered.ca:80', username: 'f1390d8716af593990d26e83', credential: 'l29BSZ66vVBnJD4F' },
+    { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: 'f1390d8716af593990d26e83', credential: 'l29BSZ66vVBnJD4F' },
+    { urls: 'turn:global.relay.metered.ca:443', username: 'f1390d8716af593990d26e83', credential: 'l29BSZ66vVBnJD4F' },
+    { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: 'f1390d8716af593990d26e83', credential: 'l29BSZ66vVBnJD4F' }
+  ];
+  const PREFIX = 'tamatori-rakugaki-v1-';
+  const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
+  const MAXP = 4;
+
+  let peer = null, isHost = false, code = '', H = null, gen = 0;
+  let players = [];      // ホスト側:[{name, conn(ホスト自身は null), on}]
+  let toHost = null;     // ゲスト側:ホストへの接続
+  let started = false, hashes = {}, beat = 0, hostSeen = 0;
+  const BEAT = 2000, DEAD = 8000;   // 2秒ごとに生存確認し、8秒返事がなければ抜けたとみなす
+
+  function load() {
+    if (window.Peer) return Promise.resolve();
+    return new Promise((ok, ng) => {
+      const s = document.createElement('script'); s.src = LIB; s.onload = ok;
+      s.onerror = () => ng(new Error('通信の準備に失敗しました(ネットワークを確認してください)'));
+      document.head.appendChild(s);
+    });
+  }
+  // テストでは window.__peerOpts でシグナリングサーバーや ICE を差し替えられる
+  const opts = () => Object.assign({ config: { iceServers: ICE }, debug: 0 }, window.__peerOpts || {});
+  const errMsg = (e) => ({
+    'peer-unavailable': 'その部屋は見つかりませんでした',
+    'network': 'サーバーにつながりません',
+    'server-error': 'サーバーにつながりません',
+    'socket-error': 'サーバーにつながりません',
+    'browser-incompatible': 'このブラウザはオンライン対戦に対応していません'
+  }[e && e.type] || '通信エラー:' + ((e && (e.type || e.message)) || e));
+  const send = (c, m) => { try { if (c && c.open) c.send(m) } catch (e) { } };
+
+  /* ---- ホスト ---- */
+  const names = () => players.map(p => p.name);
+  function emitLobby() {
+    players.forEach((p, i) => { if (p.conn) send(p.conn, { t: 'lobby', names: names(), you: i }) });
+    H.lobby(names(), 0, true);
+  }
+  function bcast(m) { players.forEach(p => { if (p.conn && p.on) send(p.conn, m) }) }
+  function hostAct(from, a) {
+    if (!a || typeof a !== 'object') return;
+    // 行動は送ってきた人のものとして扱う(なりすまし防止。落とすのはホストだけなので by で判定する)。ホストが抜けた人の代わりにパスするときだけ proxy を付ける
+    if (!(from === 0 && a.proxy)) a.by = from;
+    const m = { t: 'act', a };
+    bcast(m); H.act(a);
+  }
+  function hostHash(from, ph, h) {
+    const k = hashes[ph] = hashes[ph] || {}; k[from] = h;
+    const mine = k[0]; if (mine == null) return;
+    for (const i in k) if (k[i] !== mine) { bcast({ t: 'desync' }); H.desync(); return }
+  }
+  function onGuest(c) {
+    c.on('open', () => {
+      if (started) { send(c, { t: 'reject', why: 'その部屋は対戦中です' }); setTimeout(() => c.close(), 400); return }
+      if (players.length >= MAXP) { send(c, { t: 'reject', why: 'その部屋は満員です' }); setTimeout(() => c.close(), 400); return }
+      const nm = String((c.metadata && c.metadata.name) || '').slice(0, 10) || 'ゲスト';
+      players.push({ name: nm, conn: c, on: true, seen: Date.now() }); emitLobby();
+    });
+    c.on('data', (d) => {
+      const i = players.findIndex(p => p.conn === c); if (i < 0 || !d) return;
+      players[i].seen = Date.now();
+      if (d.t === 'act') hostAct(i, d.a);
+      else if (d.t === 'hash') hostHash(i, d.ph, d.h);
+      else if (d.t === 'stamp') { const m = { t: 'stamp', i, s: d.s }; players.forEach((p, j) => { if (j !== i && p.conn && p.on) send(p.conn, m) }); H.stamp(i, d.s) }
+      else if (d.t === 'cur') { const m = { t: 'cur', i, c: d.c }; players.forEach((p, j) => { if (j !== i && p.conn && p.on) send(p.conn, m) }); H.cursor(i, d.c) }
+    });
+    c.on('close', () => dropGuest(c));
+  }
+  function dropGuest(c) {
+    const i = players.findIndex(p => p.conn === c); if (i < 0) return;
+    try { c.close() } catch (e) { }
+    if (!started) { players.splice(i, 1); emitLobby() }
+    else if (players[i].on) { players[i].on = false; bcast({ t: 'left', i }); H.left(i) }
+  }
+  // ページを閉じた相手は close が届かないことがあるので、生存確認で見張る
+  function heartbeat(g) {
+    clearInterval(beat);
+    beat = setInterval(() => {
+      if (g !== gen) { clearInterval(beat); return }
+      const now = Date.now();
+      if (isHost) { bcast({ t: 'ping' }); players.forEach(p => { if (p.conn && p.on && now - p.seen > DEAD) dropGuest(p.conn) }) }
+      else if (toHost && hostSeen && now - hostSeen > DEAD) { const h = H; leave(); h.closed('ホストとの接続が切れました') }
+    }, BEAT);
+  }
+
+  /* ---- ゲスト ---- */
+  function asGuest(name, g) {
+    peer = new window.Peer(opts());
+    peer.on('open', () => {
+      if (g !== gen) return;
+      toHost = peer.connect(PREFIX + code, { reliable: true, metadata: { name } });
+      let ok = false;
+      toHost.on('open', () => { ok = true; hostSeen = Date.now(); heartbeat(g) });
+      toHost.on('data', (d) => {
+        if (g !== gen || !d) return;
+        hostSeen = Date.now();
+        if (d.t === 'ping') send(toHost, { t: 'pong' });
+        else if (d.t === 'lobby') H.lobby(d.names, d.you, false);
+        else if (d.t === 'start') H.start(d.cfg);
+        else if (d.t === 'act') H.act(d.a);
+        else if (d.t === 'left') H.left(d.i);
+        else if (d.t === 'desync') H.desync();
+        else if (d.t === 'cur') H.cursor(d.i, d.c);
+        else if (d.t === 'stamp') H.stamp(d.i, d.s);
+        else if (d.t === 'reject') { const h = H; leave(); h.error(d.why) }
+      });
+      toHost.on('close', () => { if (g !== gen) return; const h = H; leave(); h.closed(ok ? 'ホストとの接続が切れました' : 'その部屋につながりませんでした') });
+    });
+    peer.on('error', (e) => { if (g !== gen) return; const h = H; leave(); h.error(errMsg(e)) });
+  }
+
+  /* ---- 公開 ---- */
+  async function join(c, name, handlers) {
+    leave(); const g = ++gen; H = handlers; code = c;
+    try { await load() } catch (e) { H.error(e.message); return }
+    if (g !== gen) return;
+    peer = new window.Peer(PREFIX + code, opts());
+    peer.on('open', () => { if (g !== gen) return; isHost = true; players = [{ name, conn: null, on: true }]; emitLobby(); heartbeat(g) });
+    peer.on('connection', (c2) => { if (g === gen && isHost) onGuest(c2) });
+    peer.on('error', (e) => {
+      if (g !== gen) return;
+      if (e.type === 'unavailable-id' && !isHost) { try { peer.destroy() } catch (x) { } asGuest(name, g); return }
+      if (isHost && e.type === 'peer-unavailable') return;
+      if (isHost && started) return;        // 試合中のホストはシグナリングが切れても続けられる
+      const h = H; leave(); h.error(errMsg(e));
+    });
+    peer.on('disconnected', () => { if (g === gen && isHost) { try { peer.reconnect() } catch (x) { } } });
+  }
+  // ホストが開始:そのときつながっている人数で始める
+  function start(base) {
+    if (!isHost) return;
+    players = players.filter(p => p.on); if (players.length < 2) return;
+    started = true; hashes = {};
+    const nm = names();
+    players.forEach((p, i) => {
+      const cfg = Object.assign({}, base, { N: players.length, names: nm, me: i, net: 1 });
+      if (p.conn) send(p.conn, { t: 'start', cfg }); else H.start(cfg);
+    });
+  }
+  function act(a) { if (isHost) hostAct(0, a); else send(toHost, { t: 'act', a }) }
+  // 置こうとしている位置(描画用)。順番の管理はせず、ほかの人へそのまま中継する
+  function cursor(c) { if (isHost) bcast({ t: 'cur', i: 0, c }); else send(toHost, { t: 'cur', c }) }
+  function stamp(st) { if (isHost) bcast({ t: 'stamp', i: 0, s: st }); else send(toHost, { t: 'stamp', s: st }) }
+  function hash(ph, h) { if (isHost) hostHash(0, ph, h); else send(toHost, { t: 'hash', ph, h }) }
+  function leave() {
+    gen++; clearInterval(beat); hostSeen = 0;
+    try { if (toHost) toHost.close() } catch (e) { }
+    players.forEach(p => { try { if (p.conn) p.conn.close() } catch (e) { } });
+    try { if (peer) peer.destroy() } catch (e) { }
+    peer = null; toHost = null; players = []; isHost = false; started = false; hashes = {};
+  }
+  window.NET = { join, start, send: act, hash, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
+})();

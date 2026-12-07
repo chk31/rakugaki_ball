@@ -1,0 +1,349 @@
+// 決定論の回帰テスト: 同じ盤面・同じ入力なら必ず同じ結果(ハッシュ値)になることを確かめる
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+const golden = JSON.parse(fs.readFileSync(new URL('./golden.json', import.meta.url), 'utf8'));
+
+test.beforeEach(async ({ page }) => {
+  // CDN に出られない環境では、three.js を手元のファイルから読む(THREE_LOCAL にパスを入れる)
+  if (process.env.THREE_LOCAL) await page.route(/three\.min\.js/, (r) => r.fulfill({ path: process.env.THREE_LOCAL, contentType: 'application/javascript' }));
+  await page.goto('/');
+  await page.waitForFunction(() => !!window.__lab);
+});
+
+test('サンプル盤面のハッシュが基準値と一致する', async ({ page }) => {
+  const h = await page.evaluate(() => window.__lab.hashOf(window.__lab.sampleBoard(4)));
+  expect(h).toBe(golden.board);
+});
+
+test('各ショットの結果とハッシュが基準値と一致する', async ({ page }) => {
+  const got = await page.evaluate((shots) => {
+    const L = window.__lab, w0 = L.sampleBoard(4);
+    return shots.map(({ step, dir }) => { const w = L.cloneWorld(w0); const res = L.runShot(w, step, dir); return { step, dir, res, hash: L.hashOf(w) }; });
+  }, golden.shots);
+  expect(got).toEqual(golden.shots);
+});
+
+// 玉を真上から真下へ落とし、起きたイベントと得点を集める(blast は大砲の1発目の弾の分だけ数える)
+// list の要素は makePiece の引数(w を除く)、または ['line', 折れ線, 持ち主]
+const dropOn = (list, x) => {
+  const L = window.__lab, w = L.newWorld(2);
+  for (const a of list) w.pieces.push(a[0] === 'line' ? L.makeLine(w, L.strokeOf(a[1]), a[2] || 0) : L.makePiece(w, ...a));
+  L.addBall(w, x, 40, 0, 0);
+  const ev = new Set(); const xs = []; let n = 0, blast = 0, fires = 0, outX = null;
+  while (w.balls.length && n < 4000) { L.tick(w); n++; if (w.balls[0]) xs.push(w.balls[0].x); for (const e of w.ev) { ev.add(e.t); if (e.t === 'canFire') fires++; if (e.t === 'blast' && fires === 1) blast++; if (e.t === 'tunOut') outX = e.x; } w.ev.length = 0; }
+  return { w, ev: [...ev].sort(), blast, tally: w.tally.slice(0, 2), maxX: Math.max(...xs), outX };
+};
+
+test('ギミック:ワープ・×3ゲート・トンネル・大砲', async ({ page }) => {
+  const r = await page.evaluate((src) => {
+    const dropOn = eval(src), L = window.__lab;
+    const warp = dropOn([['warp', 0, 165, 150, 0, { x2: 450, y2: 450 }]], 165);
+    const gate = dropOn([['gate', 0, 165, 200, 0]], 165);
+    // トンネルは間の線をすり抜ける(線は無傷)
+    const tun = dropOn([['tunnel', 0, 165, 150, 0, { x2: 165, y2: 330 }], ['line', [[110, 240], [220, 240]], 1]], 165);
+    // 大砲を真左に向け、縦の線を3本並べる。弾は「壊す線の数」の上限で止まる
+    const wall = [['line', [[200, 280], [200, 380]], 1], ['line', [[170, 280], [170, 380]], 1], ['line', [[140, 280], [140, 380]], 1]];
+    L.RS.canBrk = 3; const can = dropOn([['cannon', 0, 242, 330, 0, { a: 60 }], ...wall], 242);
+    L.RS.canBrk = 1; const can1 = dropOn([['cannon', 0, 242, 330, 0, { a: 60 }], ...wall], 242);
+    L.RS.canBrk = 3;
+    const down = L.makePiece(L.newWorld(2), 'cannon', 0, 100, 300, 0, { a: 30 }).st.a;
+    const tl = tun.w.pieces.find((p) => p.kind === 'line');
+    return {
+      warp: [warp.ev.includes('warp'), warp.maxX > 400, warp.tally],
+      gate: [gate.ev.includes('gate'), gate.tally],
+      tun: [tun.ev.includes('tunIn') && tun.ev.includes('tunOut'), tl.hp.every((v) => v > 0)],
+      can: [can.ev.includes('canFire'), can.blast, can1.blast, down],
+    };
+  }, dropOn.toString());
+  expect(r.warp).toEqual([true, true, [0, 1]]);
+  expect(r.gate).toEqual([true, [3, 0]]);
+  expect(r.tun).toEqual([true, true]);
+  expect(r.can).toEqual([true, 3, 1, 60]); // 下向きは選べない(横に丸める)
+});
+
+test('線:玉が乗って爆発すると、線の一部だけが壊れる(玉は生まれない)', async ({ page }) => {
+  const r = await page.evaluate((src) => {
+    const dropOn = eval(src), L = window.__lab;
+    L.RS.lineHp = 50; const a = dropOn([['line', [[180, 400], [360, 400]], 0]], 270); L.RS.lineHp = L.RS0.lineHp;
+    const p = a.w.pieces.find((q) => q.kind === 'line');
+    return { boom: a.ev.includes('boom'), brk: a.ev.includes('break'), spawn: a.ev.includes('spawn'), alive: p ? p.hp.filter((v) => v > 0).length : 0, dead: p ? p.hp.filter((v) => v <= 0).length : -1 };
+  }, dropOn.toString());
+  expect(r.boom).toBe(true);
+  expect(r.brk).toBe(true);
+  expect(r.spawn).toBe(false);
+  expect(r.dead).toBeGreaterThan(0);
+  expect(r.alive).toBeGreaterThan(0);
+});
+
+test('線どうしは重ねてよいが、線とギミック・ギミックどうしは重ねられない。向きと位置は自由', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
+    w.pieces.push(L.makeLine(w, L.strokeOf([[100, 300], [300, 300]]), 0), L.makePiece(w, 'bumper', 0, 400, 300, 1));
+    const v = (p) => L.validate(w, p);
+    const fp = (a) => L.fpOf(L.makePiece(T, 'gate', a, 271, 333, 0))[0].map((z) => Math.round(z));
+    return {
+      cross: v(L.makeLine(T, L.strokeOf([[200, 250], [200, 350]]), 1)),
+      onGim: v(L.makeLine(T, L.strokeOf([[400, 250], [400, 350]]), 1)),
+      gimOnLine: v(L.makePiece(T, 'cannon', 0, 200, 305, 1)),
+      gimOnGim: v(L.makePiece(T, 'gate', 0, 410, 310, 1)),
+      out: v(L.makeLine(T, [[10, 100], [20, 100]], 1)),
+      free: v(L.makePiece(T, 'bumper', 7, 333, 517, 0)),
+      gate0: fp(0), gate30: fp(30), gate15: fp(15),
+    };
+  });
+  expect(r.cross).toBe('');
+  expect(r.onGim).toContain('線とギミック');
+  expect(r.gimOnLine).toContain('線とギミック');
+  expect(r.gimOnGim).toContain('重なって');
+  expect(r.out).toContain('はみ出');
+  expect(r.free).toBe('');
+  expect(r.gate0).toEqual([255, 333, 287, 333, 8]);
+  expect(r.gate30).toEqual([271, 317, 271, 349, 8]);
+  expect(r.gate15).toEqual([260, 322, 282, 344, 8]); // 45°
+});
+
+test('試合:6段階の流れを最後まで進められる', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.startMatch(2);
+    const seen = [], who = []; let guard = 0;
+    while (!L.match.done && guard++ < 80) {
+      const f = L.FLOW[L.match.ph]; seen.push(f.k);
+      if (f.k === 'drop') L.shoot(); else { who.push(L.match.ph + ':' + L.curPlayer()); L.matchPass(); }
+    }
+    const t = L.world.tally;
+    return { done: L.match.done, phases: [...new Set(seen)], balls: t[0] + t[1] <= 25, who };
+  });
+  expect(r.done).toBe(true);
+  expect(r.phases).toEqual(['place', 'drop']);
+  expect(r.balls).toBe(true);
+  // 1回ずつ交代(1人3回×2人=6手)、後半は順番が逆
+  const ph0 = r.who.filter(x => x[0] === '0').map(x => x.slice(2)), ph4 = r.who.filter(x => x[0] === '4').map(x => x.slice(2));
+  expect(ph0.length).toBe(6);
+  expect(ph0[0]).not.toBe(ph0[1]);
+  expect(ph4).toEqual(ph0.slice().reverse());
+});
+
+test('試合:線は1回に引ける長さまで、何本に分けて引いてもよい', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.offTimer = false; L.startMatch(2);
+    const m = L.match, S = (poly) => L.strokeOf(poly), tk = () => m.ph * 100 + m.turn;
+    const ink = L.RS.ink;
+    // 3本で長さの上限を超える → 置けない
+    const over = [S([[60, 200], [180, 200]]), S([[60, 300], [180, 300]]), S([[60, 400], [180, 400]])];
+    L.applyAct({ k: 'place', by: L.curPlayer(), tk: tk(), p: ['line', over] });
+    const a = [L.world.pieces.length, m.turn];
+    // 2本(合計 約220px)→ 置ける。確定は下書きをまとめて送る
+    L.ui.draft = [S([[60, 200], [160, 200]]), S([[300, 300], [410, 340]])];
+    const len = L.ui.draft.reduce((s, p) => s + L.lenOf(p), 0);
+    L.commitDraft();
+    const b = [L.world.pieces.length, m.turn, L.ui.draft.length];
+    // 次の人は前の人の線に重ねて引いてもよい
+    L.ui.draft = [S([[100, 150], [100, 250]])]; L.commitDraft();
+    return { ink, a, b, len, c: [L.world.pieces.length, m.turn], owners: L.world.pieces.map((p) => p.owner) };
+  });
+  expect(r.ink).toBe(300);
+  expect(r.a).toEqual([0, 0]);
+  expect(r.len).toBeLessThanOrEqual(r.ink);
+  expect(r.b).toEqual([2, 1, 0]);
+  expect(r.c).toEqual([3, 2]);
+  expect(r.owners[0]).toBe(r.owners[1]); expect(r.owners[2]).not.toBe(r.owners[0]);
+});
+
+test('同じショットを繰り返しても結果が変わらない(サンプル・ランダム盤面)', async ({ page }) => {
+  const ok = await page.evaluate(() => {
+    const L = window.__lab;
+    const boards = [L.sampleBoard(4)];
+    const rw = L.newWorld(4); let s = 1; const R = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    L.randomInto(rw, 14, true, R); boards.push(rw);
+    for (const w0 of boards) for (let st = 0; st < 33; st += 4) for (const d of [1, -1]) {
+      const a = L.cloneWorld(w0), b = L.cloneWorld(w0);
+      L.runShot(a, st, d); L.runShot(b, st, d);
+      if (L.hashOf(a) !== L.hashOf(b)) return `ずれ: 段${st} 向き${d}`;
+    }
+    return 'ok';
+  });
+  expect(ok).toBe('ok');
+});
+
+test('盤面コード:書き出して読み込むと同じ盤面になる', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.sampleBoard(4); L.runShot(w, 12, 1);
+    const { w: w2 } = L.decode(L.encode(w, [3, 1]));
+    return [L.hashOf(w), L.hashOf(w2)];
+  });
+  expect(r[1]).toBe(r[0]);
+});
+
+test('ページがエラーなく表示され、スクロールが出ない', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.reload(); await page.waitForTimeout(800);
+  const [sh, ih] = await page.evaluate(() => [document.scrollingElement.scrollHeight, innerHeight]);
+  expect(errors).toEqual([]);
+  expect(sh).toBeLessThanOrEqual(ih);
+});
+
+test('メニューからラボ・オフライン対戦に入って線を引ける(描画のループが止まらない)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'マウスでなぞる操作のテスト');
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const draw = async () => {
+    const [a, b] = await page.evaluate(() => [window.__lab.proj(150, 300), window.__lab.proj(330, 330)]);
+    await page.mouse.move(a[0], a[1]); await page.mouse.down();
+    for (let i = 1; i <= 12; i++) await page.mouse.move(a[0] + (b[0] - a[0]) * i / 12, a[1] + (b[1] - a[1]) * i / 12);
+    await page.mouse.up(); await page.waitForTimeout(150);
+  };
+  await page.click('[data-go=lab]');
+  await draw();
+  expect(await page.evaluate(() => window.__lab.world.pieces.map((p) => p.kind))).toEqual(['line']);
+  await page.evaluate(() => window.__lab.showHome('off'));
+  await page.click('#hOffStart');
+  await draw();
+  expect(await page.evaluate(() => [window.__lab.world.pieces.length, window.__lab.ui.draft.length])).toEqual([0, 1]);
+  await page.click('#inkOk');
+  expect(await page.evaluate(() => [window.__lab.world.pieces.length, window.__lab.match.turn])).toEqual([1, 1]);
+  expect(errors).toEqual([]);
+});
+
+test('ギミックは好きな位置と向きで置ける:回したゲート・斜めのトンネル', async ({ page }) => {
+  const r = await page.evaluate((src) => {
+    const dropOn = eval(src), L = window.__lab;
+    // 縦にしたトンネル(入口の線分が縦)でも、出口から出てゴールまで届く
+    const v = dropOn([['tunnel', 30, 160, 160, 0, { x2: 170, y2: 300 }]], 160);
+    // 斜めのトンネルに落とした玉は出口の位置から出てくる
+    const s = dropOn([['tunnel', 0, 200, 150, 0, { x2: 250, y2: 350 }]], 205);
+    // 縦にしたゲートにも当たる
+    const g = dropOn([['gate', 30, 300, 200, 0]], 300);
+    return { v: [v.ev.includes('tunIn') && v.ev.includes('tunOut'), v.tally[0] + v.tally[1]], s: s.outX !== null && Math.abs(s.outX - 255) < 20, g: g.tally };
+  }, dropOn.toString());
+  expect(r.v).toEqual([true, 1]);
+  expect(r.s).toBe(true);
+  expect(r.g).toEqual([0, 3]);
+});
+
+test('左右の端のやり直しゴール:入った玉はランダムな位置から打ち直し、結果は毎回同じ。幅0で無効', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab;
+    const run = () => {
+      const w = L.newWorld(2); const b = L.addBall(w, 20, 700, -50, 200); w.shot = b.id; w.res = null;
+      const ev = []; let n = 0;
+      while (w.balls.length && n < 5000) { L.tick(w); n++; for (const e of w.ev) if (e.t === 'refire' || e.t === 'goal') ev.push(e.t + ':' + Math.round(e.nx || e.x)); w.ev.length = 0; }
+      return { ev: ev.join(','), res: w.res, hash: L.hashOf(w) };
+    };
+    const a = run(), b = run();
+    L.RS.sideG = 0; const off = run(); L.RS.sideG = 0.125;
+    return { a, same: JSON.stringify(a) === JSON.stringify(b), off };
+  });
+  expect(r.a.ev.startsWith('refire:')).toBe(true);
+  expect(r.a.res).toMatch(/^g[01]$|^side$/);
+  expect(r.same).toBe(true);
+  expect(r.off.ev).toBe('goal:' + r.off.ev.split(':')[1]);
+  expect(r.off.res).toBe('g0');
+});
+
+test('試合:落とす玉の数は開始時の設定に従う', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.showHome(null);
+    L.startMatch(2, { N: 2, seed: 3, wseed: 3, gap: 30, timer: 0, gb: 0, balls: [3, 7] });
+    const a = [L.dropN(2), L.dropN(5)];
+    L.startMatch(2, { N: 2, seed: 3, wseed: 3, gap: 30, timer: 0, gb: 0 });
+    return [...a, L.dropN(2), L.dropN(5)];
+  });
+  expect(r).toEqual([3, 7, 10, 15]);
+});
+
+test('発射した玉が画面に描かれる', async ({ page }) => {
+  await page.click('[data-go=lab]');
+  await page.evaluate(() => { window.__lab.ui.speed = 0.5; window.__lab.shoot(); });
+  await expect.poll(() => page.evaluate(() => window.__lab.ballObjs)).toBeGreaterThan(0);
+});
+
+test('トンネルは盤面の高さの1/3まで、少しだけ斜めにできる。×3ゲートは下1/3に置けない', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
+    const v = (k, a, x, y, ex) => L.validate(w, L.makePiece(T, k, a, x, y, 0, ex));
+    return {
+      ok: v('tunnel', 0, 200, 200, { x2: 200, y2: 470 }), long: v('tunnel', 0, 200, 200, { x2: 200, y2: 490 }),
+      slant: v('tunnel', 0, 200, 200, { x2: 260, y2: 400 }), steep: v('tunnel', 0, 200, 200, { x2: 300, y2: 400 }), near: v('tunnel', 0, 200, 200, { x2: 200, y2: 220 }),
+      warpNear: v('warp', 0, 200, 200, { x2: 210, y2: 220 }),
+      gateHi: v('gate', 0, 300, 300), gateLo: v('gate', 0, 300, 600),
+    };
+  });
+  expect(r.ok).toBe(''); expect(r.long).toContain('長すぎ');
+  expect(r.slant).toBe(''); expect(r.steep).toContain('傾き'); expect(r.near).toContain('下に離して');
+  expect(r.warpNear).toContain('離して');
+  expect(r.gateHi).toBe(''); expect(r.gateLo).toContain('下1/3');
+});
+
+test('×3の玉:バンパーの得点にも倍率が効き、やり直しゴールで打ち直しても倍率を保つ', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab;
+    const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'gate', 0, 270, 150, 0), L.makePiece(w, 'bumper', 0, 270, 300, 1));
+    L.addBall(w, 275, 40, 0, 0);
+    let bump = null, n = 0; while (w.balls.length && n < 3000) { L.tick(w); n++; for (const e of w.ev) if (e.t === 'score') bump = e.v; w.ev.length = 0; }
+    const w2 = L.newWorld(2), b = L.addBall(w2, 20, 700, -50, 200); b.val = 3;
+    let rf = 0, goal = null; n = 0; while (w2.balls.length && n < 5000) { L.tick(w2); n++; for (const e of w2.ev) { if (e.t === 'refire') rf++; if (e.t === 'goal') goal = e.v; } w2.ev.length = 0; }
+    return { bump, rf, goal };
+  });
+  expect(r.bump).toBe(3);
+  expect(r.rf).toBeGreaterThan(0);
+  expect([3, null]).toContain(r.goal);
+});
+
+test('試合:ギミックは全員が同時に置き、置き場所が被った人どうしは置けない(設定で順番にも戻せる)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.startMatch(3);
+    const m = L.match, tk = () => m.ph * 100 + m.turn;
+    while (m.ph === 0) L.matchPass();
+    // 1人目と2人目は重なる置き方(バンパーと×3ゲート)、3人目は離れた場所
+    const plan = [['bumper', 0, 150, 300], ['gate', 0, 165, 300], ['bumper', 0, 400, 500]];
+    const n0 = L.world.pieces.length, mid = [];
+    for (let i = 0; i < 3; i++) { const by = L.curPlayer(), a = plan[i]; L.applyAct({ k: 'place', by, tk: tk(), p: [a[0], a[1], a[2], a[3], null] }); mid.push(L.world.pieces.length); }
+    const after = L.world.pieces.slice(n0).map((p) => p.kind), rv = m.reveals[1];
+    // 設定を切ると、これまで通り1人ずつ順番に置く
+    L.ui.simG = false; L.startMatch(2); const m2 = L.match; while (m2.ph === 0) L.matchPass();
+    const by2 = L.curPlayer(); L.applyAct({ k: 'place', by: by2, tk: m2.ph * 100 + m2.turn, p: ['bumper', 0, 150, 300, null] });
+    L.ui.simG = true;
+    return { n0, mid, after, nClash: rv.clash.length, nPut: rv.put.length, ph: m.ph, seq: [m2.simG, L.world.pieces.length, m2.ph] };
+  });
+  expect(r.mid).toEqual([r.n0, r.n0, r.n0 + 1]); // 全員がそろうまで盤面には出ない
+  expect(r.after).toEqual(['bumper']);
+  expect([r.nClash, r.nPut]).toEqual([2, 1]);
+  expect(r.ph).toBe(2);
+  expect(r.seq).toEqual([false, 1, 1]);
+});
+
+test('再生の長さは描画の回数(モニターの Hz・処理の重さ)によらず、経過時間で決まる', async ({ page }) => {
+  const run = (busy) => page.evaluate(async (busy) => {
+    const L = window.__lab; L.showHome(null); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;
+    // 重い端末のまね:毎フレーム busy ミリ秒ふさいで、描画の回数を落とす
+    let on = true, frames = 0;
+    const hog = () => { if (!on) return; frames++; const t = performance.now(); while (performance.now() - t < busy); requestAnimationFrame(hog); };
+    requestAnimationFrame(hog); await new Promise((r) => setTimeout(r, 100)); frames = 0;
+    const t0 = performance.now(); L.shoot();
+    while (L.world.balls.length) await new Promise((r) => setTimeout(r, 10));
+    const sec = (performance.now() - t0) / 1000; on = false;
+    return { sec, fps: frames / sec };
+  }, busy);
+  const a = await run(0), b = await run(30);
+  expect(b.fps).toBeLessThan(a.fps * 0.75);                    // 描画の回数はちゃんと減っている
+  expect(Math.abs(b.sec - a.sec) / a.sec).toBeLessThan(0.2);    // それでも再生の長さはほぼ同じ
+});
+
+test('ゴールの演出:止めても落下全体の長さはほぼ同じ。数字と積み上がりは得点に追いつく', async ({ page }) => {
+  const run = (on) => page.evaluate(async (on) => {
+    const L = window.__lab; L.showHome(null); L.setJuice(on);
+    L.world = L.newWorld(2); L.changed(); L.ui.speed = 1; L.ui.mode = 'pick';
+    const t0 = performance.now();
+    for (let i = 0; i < 8; i++) { L.ui.pos = 2 + i * 4; L.ui.dir = i % 2 ? 1 : -1; L.shoot(); }
+    while (L.world.balls.length) await new Promise((r) => setTimeout(r, 10));
+    const sec = (performance.now() - t0) / 1000;
+    await new Promise((r) => setTimeout(r, 800));
+    return { sec, tally: L.world.tally.slice(0, 2), goals: L.goals, hash: L.hashOf(L.world) };
+  }, on);
+  const off = await run(false), on = await run(true);
+  expect(on.hash).toBe(off.hash);                                   // 結果は変わらない
+  expect(Math.abs(on.sec - off.sec)).toBeLessThan(0.6);              // 止めた分は取り返す
+  for (const [o, shown, pile, cap] of on.goals) { expect(shown).toBe(on.tally[o]); expect(pile).toBe(Math.min(cap, shown)); }
+  await page.evaluate(() => window.__lab.setJuice(true));
+});
