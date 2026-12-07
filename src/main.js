@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.4.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.5.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -959,11 +959,26 @@ function winFx(){
   const order=[...t.keys()].sort((a,b)=>t[b]-t[a]||a-b);let rank=0,prev=null;
   const rows=order.map((i,k)=>{if(t[i]!==prev){rank=k+1;prev=t[i]}return`<li class="${win.includes(i)?'w':''}"><span class="rk">${rank}位</span><b class="dot" style="--c:${PC[i]}"></b><span class="nm">${esc(pname(i))}${i===me?'(あなた)':''}</span><span class="pt">${t[i]}</span></li>`}).join('');
   const title=win.length>1?'引き分け!':iWon?'あなたの勝ち!':`${esc(pname(win[0]))}の勝ち!`;
-  const card=$('winPop');card.querySelector('.wtitle').innerHTML=title;card.querySelector('.wtitle').style.setProperty('--c',PC[win[0]]);card.querySelector('.rank').innerHTML=rows;
+  const card=$('winPop'),wt=card.querySelector('.wtitle');card.style.setProperty('--c',PC[win[0]]);
+  // 題字は1文字ずつ弾ませて出す
+  wt.innerHTML=[...title.replace(/&[^;]+;/g,m=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[m]||m))].map((c,k)=>`<span class="ch" style="animation-delay:${.35+k*.06}s">${esc(c)}</span>`).join('');
+  wt.style.setProperty('--c',PC[win[0]]);card.querySelector('.rank').innerHTML=rows;
+  card.querySelectorAll('.rank li').forEach((li,k)=>li.style.animationDelay=(.9+k*.15)+'s');
   card.classList.toggle('lose',match.net&&!win.includes(me));
-  const cf=$('confetti');cf.innerHTML='';const cols=win.length>1?PC.slice(0,world.N):[PC[win[0]],'#ffd23f','#ffffff'];
-  for(let k=0;k<90;k++){const e=document.createElement('i');e.style.left=Math.random()*100+'%';e.style.background=cols[k%cols.length];e.style.animationDelay=(Math.random()*1.2)+'s';e.style.animationDuration=(2.2+Math.random()*1.8)+'s';e.style.setProperty('--r',(Math.random()*720-360)+'deg');e.style.setProperty('--x',(Math.random()*120-60)+'px');cf.appendChild(e)}
+  // 紙吹雪:左右の下から打ち上げる2発と、上から降るもの
+  const cf=$('confetti');cf.innerHTML='';const cols=win.length>1?PC.slice(0,world.N):[PC[win[0]],'#ffd23f','#ffffff','#ff5f9e'];
+  const piece=(k,cls)=>{const e=document.createElement('i');e.className=cls;e.style.background=cols[k%cols.length];e.style.setProperty('--r',(Math.random()*1080-540)+'deg');if(k%5===0)e.style.borderRadius='50%';cf.appendChild(e);return e};
+  for(let k=0;k<70;k++){const e=piece(k,'');e.style.left=Math.random()*100+'%';e.style.animationDelay=(.5+Math.random()*1.6)+'s';e.style.animationDuration=(2.4+Math.random()*1.8)+'s';e.style.setProperty('--x',(Math.random()*120-60)+'px')}
+  for(const side of[0,1])for(let k=0;k<45;k++){const e=piece(k,'pop'),wv=k<22?0:1;e.style[side?'right':'left']='-10px';
+    e.style.setProperty('--dx',((side?-1:1)*(80+Math.random()*innerWidth*.55))+'px');e.style.setProperty('--dy',(-(innerHeight*.45+Math.random()*innerHeight*.4))+'px');
+    e.style.animationDelay=(.15+wv*.9+Math.random()*.15)+'s';e.style.animationDuration=(2+Math.random()*1.2)+'s'}
   card.hidden=false;card.classList.remove('go');void card.offsetWidth;card.classList.add('go');
+  // 得点は0から数え上げる
+  const pts=[...card.querySelectorAll('.rank .pt')],goal=order.map(i=>t[i]),t0=performance.now()+900;pts.forEach(e=>e.textContent='0');
+  (function count(now){const u=Math.max(0,Math.min(1,(now-t0)/1100)),k=1-(1-u)*(1-u)*(1-u);pts.forEach((e,i)=>e.textContent=Math.round(goal[i]*k));if(u<1&&!card.hidden)requestAnimationFrame(count)})(performance.now());
+  // 盤面でも、勝った色のゴールから花火を何発か上げて揺らす
+  addShake(.7,true);
+  for(let k=0;k<6;k++)setTimeout(()=>{if(!match||!match.done)return;for(const w of win){const x=goalMid(world,w)+(Math.random()-.5)*goalW(world.N)*.7;debris(x,GOALY-10,PC[w],10);debris(x,GOALY-10,'#ffd23f',6)}if(k===2)addShake(.45,true)},250+k*320);
   SFX.play('win');if(iWon&&navigator.vibrate)try{navigator.vibrate([60,40,120])}catch(e){}
 }
 function refreshUI(){

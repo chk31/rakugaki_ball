@@ -248,3 +248,40 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 @media(max-width:600px){.flow .st:not(.now) .lb{display:none}.flow .st:not(.now) .sl{display:inline}.top{left:50px;right:50px}}
 @media(max-width:430px){.flow{gap:3px;font-size:11px}.flow .st{padding:0 4px;height:26px}.flow .st.now{flex:3.2 1 0}.flow .od b{width:11px;height:11px}.flow .od b.cur{width:16px;height:16px}}
 .palette[hidden],.flow[hidden],.inkrow[hidden]{display:none}
+/* 勝者の演出(強化):白い光 → 回る光の筋 → カードが弾んで出る → 題字が1文字ずつ → 順位が順に滑り込み、得点が数え上がる。紙吹雪は左右から2回打ち上げ */
+.winPop{background:radial-gradient(circle at 50% 45%,rgba(29,37,80,.15),rgba(29,37,80,.55))}
+.winPop.go{animation:dim .5s ease-out both}
+@keyframes dim{from{background-color:transparent;opacity:.4}}
+.winPop .flash{position:absolute;inset:0;background:#fff;pointer-events:none;opacity:0}
+.winPop.go .flash{animation:flash .55s ease-out both}
+@keyframes flash{0%{opacity:.95}100%{opacity:0}}
+.winPop .burst{position:absolute;left:50%;top:45%;width:180vmax;height:180vmax;margin:-90vmax 0 0 -90vmax;pointer-events:none;opacity:0;
+  background:repeating-conic-gradient(from 0deg,color-mix(in srgb,var(--c,#ffd23f) 55%,transparent) 0deg 9deg,transparent 9deg 22.5deg);
+  -webkit-mask:radial-gradient(circle,#000 0,#000 18%,transparent 55%);mask:radial-gradient(circle,#000 0,#000 18%,transparent 55%)}
+.winPop.go .burst{animation:burstIn .8s .1s ease-out both,spin 14s linear infinite}
+.winPop.lose .burst{display:none}
+@keyframes burstIn{from{opacity:0;transform:scale(.2)}to{opacity:.85;transform:scale(1)}}
+@keyframes spin{to{rotate:360deg}}
+.winPop.go .winCard{animation:winIn .8s .15s cubic-bezier(.2,1.7,.4,1) both}
+@keyframes winIn{0%{transform:scale(.2) rotate(-14deg);opacity:0}60%{transform:scale(1.08) rotate(3deg);opacity:1}100%{transform:none}}
+.winPop.go .crown{animation:crownIn .7s .25s cubic-bezier(.2,1.8,.4,1) both,bob 1.2s 1s ease-in-out infinite alternate}
+@keyframes crownIn{from{transform:translateY(-80px) scale(.3) rotate(-30deg);opacity:0}}
+.wtitle .ch{display:inline-block;white-space:pre}
+.winPop.go .wtitle .ch{animation:chIn .5s cubic-bezier(.2,1.9,.4,1) both}
+@keyframes chIn{from{transform:translateY(-26px) scale(.2);opacity:0}}
+.winPop.go .rank li{animation:liIn .45s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes liIn{from{transform:translateX(-60px);opacity:0}}
+.winPop.go .rank li.w{animation:liIn .45s cubic-bezier(.2,1.4,.4,1) both,glow 1s 1.6s ease-in-out infinite alternate}
+@keyframes glow{from{box-shadow:0 0 0 0 #ffd23f}to{box-shadow:0 0 0 5px #ffd23faa,0 0 18px 6px #ffd23f88}}
+.winPop .spark{position:absolute;left:0;right:0;top:-46px;height:60px;pointer-events:none}
+.winPop .spark i{position:absolute;font-style:normal;color:#ffd23f;-webkit-text-stroke:1.5px var(--ink);font-size:20px;opacity:0}
+.winPop.go .spark i{animation:twinkle 1.4s ease-in-out infinite}
+.spark i:nth-child(1){left:22%;top:18px;animation-delay:.6s!important}.spark i:nth-child(2){left:32%;top:-8px;font-size:14px;animation-delay:.9s!important}
+.spark i:nth-child(3){right:30%;top:-10px;font-size:16px;animation-delay:1.1s!important}.spark i:nth-child(4){right:20%;top:20px;animation-delay:.75s!important}.spark i:nth-child(5){left:47%;top:-26px;font-size:12px;animation-delay:1.3s!important}
+.winPop.lose .spark{display:none}
+@keyframes twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0)}50%{opacity:1;transform:scale(1.2) rotate(90deg)}}
+.confetti i.pop{top:auto;bottom:-20px;animation-name:popUp;animation-timing-function:cubic-bezier(.15,.6,.4,1)}
+@keyframes popUp{0%{transform:translate(0,0) rotate(0);opacity:1}38%{transform:translate(var(--dx),var(--dy)) rotate(calc(var(--r)*.4))}100%{transform:translate(calc(var(--dx)*1.25),40vh) rotate(var(--r));opacity:.9}}
+@media(prefers-reduced-motion:reduce){.winPop .burst,.winPop .spark{display:none}.winPop.go *{animation-duration:.01s!important;animation-iteration-count:1!important}}
+.banner .btn{flex:none}
+@media(max-width:600px){.banner .sc{display:none}}
