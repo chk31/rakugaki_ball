@@ -29,9 +29,9 @@ const dropOn = (list, x) => {
   const L = window.__lab, w = L.newWorld(2);
   for (const a of list) w.pieces.push(a[0] === 'line' ? L.makeLine(w, L.strokeOf(a[1]), a[2] || 0) : L.makePiece(w, ...a));
   L.addBall(w, x, 40, 0, 0);
-  const ev = new Set(); const xs = []; let n = 0, blast = 0, fires = 0, outX = null;
-  while (w.balls.length && n < 4000) { L.tick(w); n++; if (w.balls[0]) xs.push(w.balls[0].x); for (const e of w.ev) { ev.add(e.t); if (e.t === 'canFire') fires++; if (e.t === 'blast' && fires === 1) blast++; if (e.t === 'tunOut') outX = e.x; } w.ev.length = 0; }
-  return { w, ev: [...ev].sort(), blast, tally: w.tally.slice(0, 2), maxX: Math.max(...xs), outX };
+  const ev = new Set(); const xs = []; let n = 0, blast = 0, fires = 0, outX = null, tunN = 0;
+  while (w.balls.length && n < 4000) { L.tick(w); n++; if (w.balls[0]) xs.push(w.balls[0].x); for (const e of w.ev) { ev.add(e.t); if (e.t === 'canFire') fires++; if (e.t === 'blast' && fires === 1) blast++; if (e.t === 'tunOut') outX = e.x; if (e.t === 'tunIn') tunN++; } w.ev.length = 0; }
+  return { w, ev: [...ev].sort(), blast, tally: w.tally.slice(0, 2), maxX: Math.max(...xs), outX, tunN };
 };
 
 test('ギミック:×3ゲート・トンネル・大砲(ワープはない)', async ({ page }) => {
@@ -222,19 +222,23 @@ test('メニューからラボ・オフライン対戦に入って線を引け�
   expect(errors).toEqual([]);
 });
 
-test('ギミックは好きな位置と向きで置ける:回したゲート・斜めのトンネル', async ({ page }) => {
+test('ギミックは好きな位置と向きで置ける:回したゲート・自由な形のトンネル', async ({ page }) => {
   const r = await page.evaluate((src) => {
     const dropOn = eval(src), L = window.__lab;
-    // 縦にしたトンネル(入口の線分が縦)でも、出口から出てゴールまで届く
-    const v = dropOn([['tunnel', 30, 160, 160, 0, { x2: 170, y2: 300 }]], 160);
-    // 斜めのトンネルに落とした玉は出口の位置から出てくる
+    const tun = (pts) => ['tunnel', 0, pts[0][0], pts[0][1], 0, { pts: L.strokeOf(pts) }];
+    // U字のトンネル:入口から下へ回って、入口より上の出口から下向きに出てゴールまで届く
+    const u = dropOn([tun([[150, 300], [160, 430], [250, 460], [330, 260]])], 150);
+    // 斜めのトンネルに落とした玉は、口のどこで入ったかを保って出口から出てくる
     const s = dropOn([['tunnel', 0, 200, 150, 0, { x2: 250, y2: 350 }]], 205);
+    // 出口の真下に入口がある輪:同じ玉が入れるのは8回まで(無限に回らない)
+    const loop = dropOn([tun([[270, 500], [330, 450], [330, 300], [270, 300]])], 270);
     // 縦にしたゲートにも当たる
     const g = dropOn([['gate', 30, 300, 200, 0]], 300);
-    return { v: [v.ev.includes('tunIn') && v.ev.includes('tunOut'), v.tally[0] + v.tally[1]], s: s.outX !== null && Math.abs(s.outX - 255) < 20, g: g.tally };
+    return { u: [u.ev.includes('tunIn') && u.ev.includes('tunOut'), u.tally[0] + u.tally[1]], s: s.outX !== null && Math.abs(s.outX - 255) < 20, loop: [loop.tunN, loop.tally[0] + loop.tally[1]], g: g.tally };
   }, dropOn.toString());
-  expect(r.v).toEqual([true, 1]);
+  expect(r.u).toEqual([true, 1]);
   expect(r.s).toBe(true);
+  expect(r.loop).toEqual([8, 1]);
   expect(r.g).toEqual([0, 3]);
 });
 
@@ -275,18 +279,23 @@ test('発射した玉が画面に描かれる', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.__lab.ballObjs)).toBeGreaterThan(0);
 });
 
-test('トンネルの長さは自由(設定で上限も付けられる)、少しだけ斜めにできる。×3ゲートは下1/3に置けない', async ({ page }) => {
+test('トンネルは向き・形の制限なしで、なぞった長さだけ決まっている。入口は上から落ちてきた玉だけ入る。×3ゲートは下1/3に置けない', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
     const v = (k, a, x, y, ex) => L.validate(w, L.makePiece(T, k, a, x, y, 0, ex));
+    const t = (pts) => v('tunnel', 0, pts[0][0], pts[0][1], { pts: L.strokeOf(pts) });
+    const w2 = L.newWorld(2); w2.pieces.push(L.makePiece(w2, 'tunnel', 0, 270, 400, 0, { pts: L.strokeOf([[270, 400], [270, 520]]) }));
+    L.addBall(w2, 270, 430, 0, -400); const ev = []; for (let i = 0; i < 10; i++) { L.tick(w2); ev.push(...w2.ev.map((e) => e.t)); w2.ev.length = 0; }
     return {
-      ok: v('tunnel', 0, 200, 140, { x2: 200, y2: 660 }), long: (() => { L.RS.tunLen = 1 / 3; const m = v('tunnel', 0, 200, 200, { x2: 200, y2: 490 }); L.RS.tunLen = L.RS0.tunLen; return m; })(),
-      slant: v('tunnel', 0, 200, 200, { x2: 260, y2: 400 }), steep: v('tunnel', 0, 200, 200, { x2: 300, y2: 400 }), near: v('tunnel', 0, 200, 200, { x2: 200, y2: 220 }),
+      up: t([[200, 500], [260, 450], [300, 300]]), side: t([[100, 300], [380, 300]]), curve: t([[150, 200], [220, 240], [150, 290], [220, 330]]),
+      long: t([[100, 200], [400, 200], [400, 600]]), short: t([[200, 300], [200, 320]]), overlap: t([[200, 300], [230, 330], [210, 300]]),
+      out: t([[200, 300], [200, 700]]), fromBelow: ev.includes('tunIn'),
       gateHi: v('gate', 0, 300, 300), gateLo: v('gate', 0, 300, 600),
     };
   });
-  expect(r.ok).toBe(''); expect(r.long).toContain('長すぎ');
-  expect(r.slant).toBe(''); expect(r.steep).toContain('傾き'); expect(r.near).toContain('下に離して');
+  expect([r.up, r.side, r.curve]).toEqual(['', '', '']);
+  expect(r.long).toContain('長すぎ'); expect(r.short).toContain('短すぎ'); expect(r.overlap).toContain('重なって'); expect(r.out).toContain('はみ出');
+  expect(r.fromBelow).toBe(false);
   expect(r.gateHi).toBe(''); expect(r.gateLo).toContain('下1/3');
 });
 
