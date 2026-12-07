@@ -13,14 +13,15 @@ UIの文言・コメント・ドキュメントは日本語。
 | `src/sound.js` | 効果音(WebAudio で合成。描画側と同じ扱いで、シミュレーションには触れない) |
 | `src/net.js` | オンライン対戦の通信(PeerJS + WebRTC、TURN は metered.ca)。部屋・ロビー・行動の中継・カーソルとスタンプの中継・生存確認。シミュレーションには触れない |
 | `src/tables.js` | 角度の定数表 `D16` `R120` `A25`(後述の決定論のため、計算せず直書き)。ギミックの向きは `R120` の番号(3°刻み) |
+| `src/gimmicks.js` | ギミックの定義 `GIM`。1つのギミックの中身(当たり判定・動き・置ける条件・見た目・アイコン・CPU)をここに1か所でまとめる。新しいギミックは `GIM` に1つ足すだけ(フックの一覧はファイルの先頭)。`main.js` より先に読み、`main.js` の道具を呼ばれたときに使う |
 | `src/main.js` | 本体。シミュレーション・three.js描画・UIが1ファイルに同居(リファクタ候補) |
 | `tests/` | Playwright による決定論の回帰テスト。`golden.json` が基準値。`online.spec.mjs` は `peer-server.cjs`(ローカルのシグナリングサーバー)を使うオンライン対戦のテスト |
 | `docs/SPEC.md` | 現在の仕様 |
 | `.github/workflows/` | Pages への自動公開(main への push)とPRテスト |
 
-`src/main.js` の中の区切り(`/* ---- ... ---- */` のコメント)はおおよそ次の順:
+`src/main.js` は外側を `{ }` で囲まない(`gimmicks.js` と同じスコープで名前を共有するため)。中の区切り(`/* ---- ... ---- */` のコメント)はおおよそ次の順:
 1. rules(`RS0`/`RS` 物理定数、`PARAMS` スライダー定義。線の太さ `LR`・区切りの長さ `SEGL`)
-2. pieces(線 `makeLine`、ギミック `GIM` と `makePiece`。線を引いた跡を点に並べ直す `strokeAdd`/`strokeOf`)
+2. pieces(線 `makeLine`、ギミック `makePiece`(定義 `GIM` は `src/gimmicks.js`)。線を引いた跡を点に並べ直す `strokeAdd`/`strokeOf`)
 3. geometry / shapes(当たり判定の形:円 `C()` とカプセル `S()`。線は区切りごとのカプセル `lineShapes`。重なり判定用の足跡 `fpOf` と `overlaps`)
 4. world / sim(`tick` `substep` `deepest` `resolve` `explode` `runShot`)
 5. placement(`validate` 重なり・範囲・ゴールを塞ぐ配置の判定 `reach`)

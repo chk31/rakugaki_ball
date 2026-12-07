@@ -1,6 +1,6 @@
 /* らくがきボール本体: シミュレーション・描画・UI(ブロックラボの改変版。単一ファイル)
    ブロックを置く代わりに、線を引く。引いた線はそのまま浮き上がって当たり判定のあるオブジェクトになる */
-{
+// gimmicks.js(ギミックの定義)と同じ場所(スクリプトの共通のスコープ)に置く。外側を { } で囲まないこと
 /* ---------------- rules ---------------- */
 const W=540,H=840,BR=9,RAILY=40,GOALY=780,DIVY=770,GY0=120,GYB=690;
 const DT=1/240,SUB=4,PI=3.141592653589793;
@@ -26,31 +26,15 @@ const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','�
 /* 線   {id,kind:'line',owner,pts:[[x,y]...](整数), hp:[区切りごとの耐久](壊れた区切りは -999)}
    ギミック {id,kind,owner,x,y(整数),a:向き(R120 の番号、3°刻み),st:状態,hp}
    位置はグリッドに縛られず自由。向きは R120 の番号で持つ(三角関数を使わず決定論を保つため) */
-const GIM={
-  bumper:{name:'バンパー',rot:1},
-  gate:{name:'×3ゲート',rot:1},
-  tunnel:{name:'トンネル',path:1},
-  cannon:{name:'大砲',aim:1}};
-const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
+/* ギミックの定義 GIM は src/gimmicks.js(1つのギミックの中身はそこに1か所でまとまっている) */
+const GIM_KEYS=Object.keys(GIM);
 const isLine=p=>p.kind==='line';
 const nameOf=k=>k==='line'?'線':GIM[k]?GIM[k].name:k;
 const A120=a=>((a|0)%120+120)%120;
 const dirOf=a=>R120[A120(a)];
-/* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
-const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
-function initSt(kind,x,y,ex){
-  if(kind==='tunnel'){ // 通り道 pts(入口 x,y から出口 x2,y2 まで、12px ごとの整数の点)。pts がなく出口だけある古い形は、まっすぐの道にする
-    let pts=ex&&Array.isArray(ex.pts)?ex.pts.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[x,y]):null;
-    if(!pts&&ex&&ex.x2!=null&&(Math.round(+ex.x2||0)!==x||Math.round(+ex.y2||0)!==y))pts=strokeOf([[x,y],[Math.round(+ex.x2||0),Math.round(+ex.y2||0)]]);
-    if(!pts||!pts.length)pts=[[x,y]];const e=pts[pts.length-1];return{x2:e[0],y2:e[1],pts}}
-  if(kind==='cannon')return{a:canA(ex&&ex.a!=null?ex.a:90),load:0,t:0};
-  return{};
-}
+function initSt(kind,x,y,ex){const g=GIM[kind];return g.init?g.init(x,y,ex):{}}
 function makePiece(w,kind,a,x,y,owner,ex){x=Math.round(+x||0);y=Math.round(+y||0);return{id:w.nextId++,kind,a:GIM[kind].rot?A120(a):0,x,y,owner,st:initSt(kind,x,y,ex),hp:100}}
 function makeLine(w,pts,owner){return{id:w.nextId++,kind:'line',owner,pts:pts.map(q=>[Math.round(+q[0]||0),Math.round(+q[1]||0)]),hp:pts.slice(1).map(()=>RS.lineHp)}}
-const hasExit=p=>p.kind==='tunnel'?p.st.pts.length>1:p.st.x2!==p.x||p.st.y2!==p.y;
-const endOf=(p,i)=>i?[p.st.x2,p.st.y2]:[p.x,p.y];
-const gimCenter=p=>[p.x,p.y];
 function lenOf(pts){let s=0;for(let i=1;i<pts.length;i++){const dx=pts[i][0]-pts[i-1][0],dy=pts[i][1]-pts[i-1][1];s+=Math.sqrt(dx*dx+dy*dy)}return s}
 /* 引いた跡を SEGL ごとの点に並べ直す(線を引く操作と、サンプル・ランダムの盤面で共通)。lim はこの線に使える長さの残り */
 function strokeAdd(s,x,y,lim){
@@ -79,26 +63,12 @@ function S(ax,ay,bx,by,r,o){const s={k:1,ax,ay,bx,by,r,e:RS.eBlock};Object.assig
 /* 占める場所(重なりと範囲の判定用):カプセル [ax,ay,bx,by,半径] の列 */
 function fpOf(p){
   if(isLine(p)){const o=[];for(let i=0;i<p.hp.length;i++)if(p.hp[i]>0){const a=p.pts[i],b=p.pts[i+1];o.push([a[0],a[1],b[0],b[1],LR])}return o}
-  const d=dirOf(p.a),x=p.x,y=p.y;
-  switch(p.kind){
-    case'bumper':return[[x,y,x,y,BUMP_H*1.42+3]];
-    case'gate':return[[x-d[0]*GATE_H,y-d[1]*GATE_H,x+d[0]*GATE_H,y+d[1]*GATE_H,8]];
-    case'tunnel':{const o=[[x-TUN_H,y,x+TUN_H,y,9]];if(hasExit(p)){const e=p.st;o.push([e.x2-TUN_H,e.y2,e.x2+TUN_H,e.y2,9])}return o}   // 口は入口・出口とも横向き(入口は上向き、出口は下向きに開く)
-    case'cannon':return[[x,y,x,y,CAN_R+2]];
-  }
-  return[];
+  const g=GIM[p.kind];return g&&g.fp?g.fp(p):[];
 }
 const capHit=(a,b)=>!(Math.min(a[0],a[2])-a[4]>Math.max(b[0],b[2])+b[4]||Math.max(a[0],a[2])+a[4]<Math.min(b[0],b[2])-b[4]||Math.min(a[1],a[3])-a[4]>Math.max(b[1],b[3])+b[4]||Math.max(a[1],a[3])+a[4]<Math.min(b[1],b[3])-b[4])&&segSeg(a[0],a[1],a[2],a[3],b[0],b[1],b[2],b[3])<a[4]+b[4];
 function overlaps(p,q){const a=fpOf(p),b=fpOf(q);for(const x of a)for(const y of b)if(capHit(x,y))return true;return false}
 
-function gimShapes(p){
-  const x=p.x,y=p.y,pid=p.id;
-  switch(p.kind){
-    case'bumper':{const d=dirOf(p.a),h=BUMP_H,o={pid,bump:1},c=[[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>[x+d[0]*u-d[1]*v,y+d[1]*u+d[0]*v]);return c.map((q,i)=>{const r=c[(i+1)%4];return S(q[0],q[1],r[0],r[1],3,o)})}
-    case'cannon':return[C(x,y,CAN_R,{pid,can:1})];
-  }
-  return[];  // ゲート・トンネルは当たり判定なし(通過で反応する)
-}
+function gimShapes(p){const g=GIM[p.kind];return g&&g.shapes?g.shapes(p):[]}   // ゲート・トンネルは当たり判定なし(通過で反応する)
 /* 線の当たり判定:区切りごとの丸い棒。つなぎ目も丸いので玉は引っかからずに転がる */
 function lineShapes(pieces){const out=[];for(const p of pieces){if(!isLine(p))continue;for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],b=p.pts[i+1];out.push(S(a[0],a[1],b[0],b[1],LR,{pid:p.id,ci:i}))}}return out}
 function dividerShapes(N){const a=[],e=SG()>0?1:0;for(let i=1-e;i<N+e;i++){const bx=goalX(N,i);a.push(S(bx,DIVY,bx,H+20,2,{wall:1}))}return a}
@@ -122,7 +92,7 @@ function jit(b,u,J){if(!(J>0))return;const L=Math.sqrt(b.vx*b.vx+b.vy*b.vy);if(L
 function dmg(p,ci,v){if(ci!=null){if(p.hp[ci]>0)p.hp[ci]-=v}else p.hp-=v}
 function hit(w,b,p,s,cx,cy){
   dmg(p,s.ci,RS.hitDmg);
-  if(p.kind==='bumper'&&!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})} // ×3ゲートの倍率も効く
+  const g=GIM[p.kind];if(g&&g.hit)g.hit(w,b,p);
   w.ev.push({t:'hit',pid:p.id,x:cx,v:Math.sqrt(b.vx*b.vx+b.vy*b.vy)});
 }
 function resolve(w,b,s){
@@ -130,8 +100,7 @@ function resolve(w,b,s){
   let cx,cy;if(s.k===0){cx=s.x;cy=s.y}else{const c=closest(b.x,b.y,s.ax,s.ay,s.bx,s.by);cx=c[0];cy=c[1]}
   const dx=b.x-cx,dy=b.y-cy,d2=dx*dx+dy*dy,R=s.r+BR;if(d2>=R*R)return;
   const p=s.pid?pById(w,s.pid):null;
-  // 大砲:空いていれば玉を込める(撃ち出した直後の玉は込めない)
-  if(s.can&&p&&p.st.load===0&&b.nc!==p.id){b.held=p.id;b.x=cx;b.y=cy;b.vx=0;b.vy=0;b.hs=b.age;p.st.load=1;p.st.t=CAN_HOLD;w.ev.push({t:'canIn',x:cx,y:cy});return}
+  {const g=p&&GIM[p.kind];if(g&&g.grab&&g.grab(w,b,p,cx,cy))return}   // つかむギミック(大砲)
   const d=Math.sqrt(d2);let nx=0,ny=-1;if(d>1e-9){nx=dx/d;ny=dy/d}
   b.x=cx+nx*R;b.y=cy+ny*R;
   if(s.bump){b.vx=nx*RS.bump;b.vy=ny*RS.bump;jit(b,rng(w.seed,b.id,b.age,71),RS.bumpJit)}
@@ -162,20 +131,8 @@ function sideWalls(b){
   d=(xR(b.y)-b.x)*nx;                             // 右の壁からの距離(n=(-nx,ny))
   if(d<BR){b.x-=nx*(BR-d);b.y+=ny*(BR-d);const vn=-b.vx*nx+b.vy*ny;if(vn<0){b.vx+=(1+RS.eWall)*vn*nx;b.vy-=(1+RS.eWall)*vn*ny}}
 }
-/* 通過で反応するギミック(ゲート・トンネル入口) */
-function triggers(w,b){
-  for(const p of w.pieces){
-    if(p.kind==='gate'&&!b.got.includes(p.id)){const d=dirOf(p.a);if(ptSeg(b.x,b.y,p.x-d[0]*GATE_H,p.y-d[1]*GATE_H,p.x+d[0]*GATE_H,p.y+d[1]*GATE_H)<12){b.got.push(p.id);b.val*=RS.gateM;w.ev.push({t:'gate',x:p.x,y:p.y,v:b.val})}}
-    else if(p.kind==='tunnel'&&hasExit(p)&&b.vy>0&&(b.tn|0)<TUN_MAX&&b.y<=p.y+4&&b.y>=p.y-12&&b.x>=p.x-TUN_H-4&&b.x<=p.x+TUN_H+4){
-      // 入口は上向きの口:上から落ちてきた玉だけが入る。口のどこで入ったか(横のずれ off)を保ったまま、なぞった道に沿って運ぶ
-      const off=Math.max(-TUN_H,Math.min(TUN_H,b.x-p.x));b.x=p.x+off;b.y=p.y;b.vx=0;b.vy=0;b.proj=0;b.tn=(b.tn|0)+1;b.tun={id:p.id,d:0,off};b.hs=b.age;w.ev.push({t:'tunIn',x:b.x,y:b.y});return}
-  }
-}
-/* トンネルの中:道のり d を毎サブステップ tunV ずつ進め、道の上の位置(+入ったときの横のずれ)に置く。出口に着いたら下向きに出す */
-function tunStep(w,b){const p=pById(w,b.tun.id);if(!p){b.tun=null;return}
-  const P=p.st.pts;b.tun.d+=RS.tunV*DT;let d=b.tun.d;
-  for(let i=1;i<P.length;i++){const dx=P[i][0]-P[i-1][0],dy=P[i][1]-P[i-1][1],l=Math.sqrt(dx*dx+dy*dy);if(d<=l&&l>0){b.x=P[i-1][0]+dx*d/l+b.tun.off;b.y=P[i-1][1]+dy*d/l;return}d-=l}
-  b.x=p.st.x2+b.tun.off;b.y=p.st.y2;b.tun=null;b.vx=0;b.vy=RS.tunV*.5;b.hs=b.age;w.ev.push({t:'tunOut',x:b.x,y:b.y})}   /* 出口は下向きの口 */
+/* 通過で反応するギミック(ゲート・トンネル入口)。配置順に見て、pass が true を返したらそこまで */
+function triggers(w,b){for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.pass&&g.pass(w,b,p))return}}
 function substep(w,shapes){
   for(const b of w.balls){
     if(b.dead||b.held)continue;
@@ -218,10 +175,7 @@ function explode(w,b){
   w.ev.push({t:'boom',x:b.x,y:b.y,bid:b.id});
 }
 function tick(w){
-  // 大砲:込めてから CAN_HOLD ティック後に、決めた向きへ撃ち出す
-  for(const p of w.pieces){if(p.kind!=='cannon'||!p.st.load)continue;if(--p.st.t>0)continue;p.st.load=0;
-    const b=w.balls.find(q=>q.held===p.id&&!q.dead);if(!b)continue;const x=p.x,y=p.y,q=R120[p.st.a],o=CAN_R+BR+3;
-    b.held=0;b.x=x+q[0]*o;b.y=y+q[1]*o;b.vx=q[0]*RS.canV;b.vy=q[1]*RS.canV;jit(b,rng(w.seed,b.id,b.age,72),RS.canJit);b.proj=1;b.brk=0;b.nc=p.id;b.hs=b.age;w.ev.push({t:'canFire',x,y,a:p.st.a})}
+  for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.tick)g.tick(w,p)}   // 毎ティックの始めに動くギミック(大砲の発射)
   const ar=air();
   for(const b of w.balls){if(!free(b))continue;b.vx*=ar;b.vy*=ar;const v2=b.vx*b.vx+b.vy*b.vy;if(v2>RS.vmax*RS.vmax){const v=Math.sqrt(v2);b.vx=b.vx/v*RS.vmax;b.vy=b.vy/v*RS.vmax}}
   const shapes=shapesNow(w);
@@ -256,21 +210,11 @@ function validate(w,c,part){
   if(isLine(c)){if(c.pts.length<2)return'線が短すぎます';for(let i=1;i<c.pts.length;i++){const a=c.pts[i-1],b=c.pts[i],dx=b[0]-a[0],dy=b[1]-a[1];if(dx*dx+dy*dy>(SEGL+2)*(SEGL+2))return'線の形式が正しくありません'}}
   for(const k of fp)for(const[x,y]of[[k[0],k[1]],[k[2],k[3]]])if(y-k[4]<GY0-.01||y+k[4]>GYB+.01||x-k[4]<xL(y)-.01||x+k[4]>xR(y)+.01)return'盤面の外にはみ出します';
   for(const p of w.pieces){if(isLine(c)&&isLine(p))continue;if(overlaps(c,p))return isLine(c)||isLine(p)?'線とギミックは重ねられません':'他のギミックと重なっています'}   /* 線どうしは重ねてよい */
-  if(c.kind==='gate'&&RS.gateLow>0){const lim=H*(1-RS.gateLow);if(fp[0][1]>lim||fp[0][3]>lim)return'×3ゲートは盤面の下'+frac(RS.gateLow)+'に置けません'}
-  if(!part&&c.kind==='tunnel'){const e=tunErr(c);if(e)return e}
+  {const g=GIM[c.kind];if(g&&g.check){const e=g.check(c,part);if(e)return e}}
   if(goalBlock&&!part){const bad=reach(w,c);if(bad.length)return`${bad.join('・')}のゴールが塞がります`}
   return'';
 }
 const frac=v=>Math.abs(v-1/3)<.005?'1/3':Math.round(v*100)+'%'; // 割合の表示
-/* トンネルの通り道の条件:向き・形の制限はなく、なぞった道のりの長さ(tunInk まで)だけ。
-   道は盤面の範囲の中、点は 12px ごと(線と同じ)、道のりは TUN_MIN 以上で、入口と出口の口は重ならないこと */
-function tunErr(p){const P=p.st.pts;if(P.length<2)return'出口がありません';
-  if(P[0][0]!==p.x||P[0][1]!==p.y||P[P.length-1][0]!==p.st.x2||P[P.length-1][1]!==p.st.y2)return'トンネルの形式が正しくありません';
-  for(let i=1;i<P.length;i++){const dx=P[i][0]-P[i-1][0],dy=P[i][1]-P[i-1][1];if(dx*dx+dy*dy>(SEGL+2)*(SEGL+2))return'トンネルの形式が正しくありません'}
-  for(const q of P){const c=clampPt(q[0],q[1]);if(Math.abs(c[0]-q[0])>1||Math.abs(c[1]-q[1])>1)return'盤面の外にはみ出します'}
-  const L=lenOf(P);if(L>RS.tunInk+.5)return`トンネルが長すぎます(${RS.tunInk}pxまで)`;if(L<TUN_MIN)return'トンネルが短すぎます';
-  if(Math.abs(p.st.y2-p.y)<18&&Math.abs(p.st.x2-p.x)<2*TUN_H+18)return'入口と出口の口が重なっています';
-  return''}
 function reach(w,cand){
   const ps=w.pieces.concat(cand?[cand]:[]);
   const shapes=lineShapes(ps).concat(...ps.filter(p=>!isLine(p)).map(gimShapes)).concat(dividerShapes(w.N));
@@ -299,7 +243,6 @@ function decode(str){str=str.trim();if(!str.startsWith('R1.'))throw new Error('R
       if(!p.hp.some(v=>v>0)){w.nextId--;continue}
       const fp=fpOf(p);if(fp.some(k=>!(k[1]>=GY0-5&&k[1]<=GYB+5))){w.nextId--;continue}w.pieces.push(p);continue}
     const[k,a,x,y,o2,hp,st]=q;if(!GIM[k])continue;const p=makePiece(w,k,a|0,x,y,ow(o2),st&&typeof st==='object'?st:null);p.hp=Math.max(1,Math.min(100,+hp||100));
-    if(k==='cannon'&&st&&typeof st.a==='number')p.st.a=canA(st.a);
     w.pieces.push(p)}
   return{w,aim:Array.isArray(o.a)?o.a:null,rs};
 }
@@ -333,7 +276,7 @@ function randomInto(w,n,withG,R){
   const gk=Object.keys(GIM),rx=()=>40+Math.floor(R()*(W-80)),ry=()=>GY0+20+Math.floor(R()*(GYB-GY0-40));let placed=0,tries=0;
   while(placed<n&&tries<n*60){tries++;let p;
     if(withG&&R()<.3){const kind=gk[Math.floor(R()*gk.length)],x=rx(),y=ry();
-      const ex=kind==='tunnel'?{pts:strokeOf([[x,y],clampPt(x+Math.floor(R()*121)-60,y+Math.floor(R()*121)-30),clampPt(x+Math.floor(R()*201)-100,y+40+Math.floor(R()*160))].map(q=>[Math.round(q[0]),Math.round(q[1])]),RS.tunInk)}:kind==='cannon'?{a:60+Math.floor(R()*61)}:null;
+      const g=GIM[kind],ex=g.rnd?g.rnd(R,x,y):null;
       p=makePiece(w,kind,Math.floor(R()*120),x,y,Math.floor(R()*w.N),ex)}
     else{let cx=30+R()*(W-60),cy=GY0+20+R()*(GYB-GY0-40),k=Math.floor(R()*16);const poly=[[cx,cy]];
       for(let j=0;j<3;j++){k=(k+Math.floor(R()*5)+14)%16;const L=30+R()*70,d=D16[k];[cx,cy]=clampPt(cx+d[0]*L,cy+d[1]*L);poly.push([cx,cy])}
@@ -391,28 +334,7 @@ function buildPiece(p,ghost){
   const mat=ghost?base:fresh(PC[p.owner]),add=m=>{g.add(m);return m},L=(x,y)=>[(x-cx)/10,-(y-cy)/10],d=dirOf(p.a),rz=-A120(p.a)*PI/60;
   // 占める場所を薄い台座で示す(ここには線もほかのギミックも置けない)
   for(const k of fpOf(p)){const t=add(localCap(k[0]-cx,k[1]-cy,k[2]-cx,k[3]-cy,k[4],ghost?base:toon('#f4e3b5'),false));t.scale.z=.06;t.receiveShadow=true;t.castShadow=false}
-  let upd=()=>{};
-  switch(p.kind){
-    case'bumper':{const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const t=add(M(new THREE.TorusGeometry(.7,.25,10,20),ghost?mat:white,ol));t.position.z=2.3;upd=()=>{const s=1+(p._f||0)*.35;t.scale.set(s,s,1)};break}
-    case'gate':{ // 2本の柱と光の帯、倍率の札
-      const e=[L(cx-d[0]*GATE_H,cy-d[1]*GATE_H),L(cx+d[0]*GATE_H,cy+d[1]*GATE_H)],dx=e[1][0]-e[0][0],dy=e[1][1]-e[0][1],Ln=Math.sqrt(dx*dx+dy*dy)||1,ux=dx/Ln,uy=dy/Ln,ex0=e[0][0]-ux*.3,ey0=e[0][1]-uy*.3,ex1=e[1][0]+ux*.3,ey1=e[1][1]+uy*.3;
-      for(const[px,py]of[[ex0,ey0],[ex1,ey1]]){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
-      const band=add(localCap(ex0*10,-ey0*10,ex1*10,-ey1*10,4,ghost?base:toon('#ffd23f',{transparent:true,opacity:.55}),false));band.position.z=.3;
-      const tag=add(textSprite('×'+RS.gateM,'#ffd23f'));tag.position.set(0,0,DEP+1.4);tag.scale.set(2.6,1.3,1);break}
-    case'tunnel':{ // 入口(上向きの口)と出口(下向きの口)の枠、なぞった道に沿った透明な管
-      const frame=(ex,ey,down)=>{const a=L(ex-TUN_H,ey),b2=L(ex+TUN_H,ey);const hole=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,8,ghost?base:navy,false));hole.scale.z=.25;const rim=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,10.5,mat,ol));rim.scale.z=.18;rim.position.z=-.05;
-        if(down){const ar=add(arrowMesh(ghost?mat:white)),c=L(ex,ey);ar.position.set(c[0],c[1],1.2);ar.rotation.z=-Math.PI/2;ar.scale.setScalar(.7)}};   // 出口には下向きの矢印
-      frame(cx,cy,false);
-      if(hasExit(p)){frame(p.st.x2,p.st.y2,true);
-        const P=p.st.pts,path=new THREE.CurvePath(),v=P.map(q=>{const c=L(q[0],q[1]);return new THREE.Vector3(c[0],c[1],1.2)});for(let i=1;i<v.length;i++)path.add(new THREE.LineCurve3(v[i-1],v[i]));
-        const tube=add(new THREE.Mesh(new THREE.TubeGeometry(path,Math.min(400,v.length*3),1.25,8,false),ghost?base:new THREE.MeshToonMaterial({color:'#9fd8ff',gradientMap:grad,transparent:true,opacity:.3,depthWrite:false})));tube.castShadow=false}
-      break}
-    case'cannon':{ // 台座と砲身。玉が入ると砲身が膨らむ
-      const R=CAN_R/10;add(M(cylGeo(R,1.2),mat,ol));const piv=add(new THREE.Group());piv.position.z=1.6;
-      const barrel=localCap(0,0,R*10+13,0,6.5,ghost?mat:navy,ol);piv.add(barrel);const mz=M(new THREE.TorusGeometry(.55,.2,8,16),ghost?mat:white,ol);mz.rotation.y=Math.PI/2;mz.position.set(R+1.3,0,1.2);piv.add(mz);
-      const dome=add(M(new THREE.SphereGeometry(R*.55,18,12),ghost?mat:white,ol));dome.position.z=1.4;
-      upd=()=>{piv.rotation.z=-p.st.a*Math.PI/60;const k=p.st.load?1+.25*Math.sin(performance.now()/40):1;piv.scale.set(1,k,k)};break}
-  }
+  const gv=GIM[p.kind]&&GIM[p.kind].view,upd=(gv&&gv({p,add,mat,ghost,base,L,d,rz,cx,cy}))||(()=>{});
   return{g,upd:()=>{upd();if(!ghost&&mat.userData.hp!==p.hp){mat.userData.hp=p.hp;mat.color.copy(hpColor(p.owner,p.hp,100))}}};
 }
 
@@ -431,9 +353,7 @@ function drawFace(){
   // 線を引ける範囲は方眼ノート風(30px の目。真ん中の縦線が軸)
   c.strokeStyle='rgba(90,150,220,.22)';c.lineWidth=1.5;for(let x=W/2-30*12;x<=x1;x+=30){c.beginPath();c.moveTo(x,GY0);c.lineTo(x,GYB);c.stroke()}for(let y=GY0;y<=GYB;y+=30){c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke()}
   c.strokeStyle='rgba(255,95,158,.35)';c.lineWidth=3;c.setLineDash([10,8]);c.strokeRect(-EXW()*GY0/H,GY0,W+2*EXW()*GY0/H,GYB-GY0);c.setLineDash([]);
-  if(ui.tool==='gate'&&RS.gateLow>0&&H*(1-RS.gateLow)<GYB){const y=H*(1-RS.gateLow); // ×3ゲートを選んでいる間だけ、置けない範囲を示す
-    c.fillStyle='rgba(29,37,80,.13)';c.fillRect(x0,y,x1-x0,GYB-y);c.strokeStyle='rgba(29,37,80,.55)';c.lineWidth=3;c.setLineDash([12,8]);c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.setLineDash([]);
-    c.fillStyle='rgba(29,37,80,.7)';c.font='800 22px "M PLUS Rounded 1c",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('×3ゲートはここに置けません',W/2,(y+GYB)/2)}
+  {const g=GIM[ui.tool];if(g&&g.face)g.face(c,x0,x1)}   // 選んでいるギミックの置けない範囲など
   c.fillStyle='rgba(255,95,158,.10)';c.fillRect(x0,GYB,x1-x0,764-GYB);
   c.strokeStyle='rgba(255,95,158,.25)';c.lineWidth=6;for(let i=x0-100;i<x1+100;i+=22){c.beginPath();c.moveTo(i,GYB);c.lineTo(i+74,764);c.stroke()}
   const sw=goalW(world.N),sg=SG();
@@ -442,7 +362,7 @@ function drawFace(){
   for(let s=0;s<world.N;s++){const o=gOwn(world,s),gx=goalX(world.N,s);c.fillStyle=PC[o];c.fillRect(gx,764,sw,H-764);c.fillStyle='rgba(255,255,255,.25)';c.fillRect(gx,764,sw,10);
     c.fillStyle='#fff';c.font='800 30px "M PLUS Rounded 1c",sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=7;c.strokeStyle='#1d2550';const cx=gx+sw/2;c.font='800 20px "M PLUS Rounded 1c",sans-serif';c.lineWidth=6;const lab=match?pname(o):PN[o];let fs=20;c.font=`800 ${fs}px "M PLUS Rounded 1c",sans-serif`;while(fs>10&&c.measureText(lab).width>sw-14){fs--;c.font=`800 ${fs}px "M PLUS Rounded 1c",sans-serif`}c.strokeText(lab,cx,786);c.fillText(lab,cx,786);
     if(match&&match.done&&!match.lost&&winners().includes(o)){c.save();c.strokeStyle='#ffd23f';c.lineWidth=8;c.strokeRect(gx+5,768,sw-10,H-772);c.font='30px sans-serif';c.fillText('👑',gx+24,800);c.restore()}}
-  c.restore();scoreKey=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(ui.tool==='gate'?RS.gateLow:0)+'|'+!!(match&&match.done);faceTex.needsUpdate=true;
+  c.restore();scoreKey=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey():0)+'|'+!!(match&&match.done);faceTex.needsUpdate=true;
 }
 // 枠と裏板は台形。下辺の広さ(RS.flare)が変わったら作り直す
 let frameG=new THREE.Group(),boardFlare=null;boardG.add(frameG);
@@ -557,6 +477,7 @@ function goalFx(e){
   beam(e.x,PC[e.p],big);if(big)boom(e.x,e.y-10);
   const cc=Math.min(c,10);hitStop((big?HS.big:HS.norm)+cc*HS.chain,big);addShake((big?SHK.big:SHK.norm)+cc*SHK.chain,big);
 }
+const GFX={};for(const k in GIM)Object.assign(GFX,GIM[k].fx||{});
 function consumeEvents(show){
   if(show)for(const e of world.ev){
     if(e.t==='score')floaty(e.x,e.y,'+'+e.v,PC[e.p]);
@@ -565,15 +486,11 @@ function consumeEvents(show){
     else if(e.t==='dmg')floaty(e.x,e.y,'-'+e.v,'#ffffff',true);
     else if(e.t==='break'){debris(e.x,e.y,e.p>=0?PC[e.p]:'#ffcf3a',e.big?16:e.ln?4:8);SFX.play('break',{x:e.x,big:e.big})}
     else if(e.t==='vanish'){floaty(e.x,e.y,e.why==='time'?'時間切れ':'消滅','#ffffff');SFX.play('vanish',{x:e.x})}
-    else if(e.t==='hit'){const p=pById(world,e.pid);if(p&&p.kind==='bumper')p._f=1;SFX.play(p&&p.kind==='bumper'?'bumper':'hit',{x:e.x,v:e.v})}
-    else if(e.t==='gate'){floaty(e.x,e.y-16,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}
+    else if(e.t==='hit'){const p=pById(world,e.pid),g=p&&GIM[p.kind];if(g&&g.hitFx)g.hitFx(p,e);else SFX.play('hit',{x:e.x,v:e.v})}
     else if(e.t==='boomx'){floaty(e.x,e.y-30,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}
-    else if(e.t==='tunIn')SFX.play('tunIn',{x:e.x});
-    else if(e.t==='tunOut')SFX.play('tunOut',{x:e.x});
     else if(e.t==='refire'){floaty(e.x,e.y-20,'もう一度!','#8a91b8');floaty(e.nx,e.ny+24,'↓','#8a91b8');SFX.play('shoot',{x:e.nx})}
-    else if(e.t==='canIn')SFX.play('canIn',{x:e.x});
-    else if(e.t==='canFire'){const q=R120[e.a];boom(e.x+q[0]*34,e.y+q[1]*34);SFX.play('canFire',{x:e.x})}
     else if(e.t==='blast'){debris(e.x,e.y,'#3b3046',8);SFX.play('break',{x:e.x,big:1})}
+    else{const f=GFX[e.t];if(f)f(e)}   // ギミックの出来事の演出(gimmicks.js の fx)
   }
   world.ev.length=0;
 }
@@ -665,11 +582,7 @@ function icon(t){
   const c=PC[ui.owner],st='stroke="#1d2550" stroke-width="2.5"';
   return`<svg viewBox="0 0 40 40" aria-hidden="true">${{
     pen:`<path d="M7 31 Q13 10 21 21 T34 9" stroke="#1d2550" stroke-width="8" fill="none" stroke-linecap="round"/><path d="M7 31 Q13 10 21 21 T34 9" stroke="${c}" stroke-width="4" fill="none" stroke-linecap="round"/>`,
-    bumper:`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><circle cx="20" cy="20" r="5" fill="#fff" ${st}/>`,
-    gate:`<rect x="4" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><rect x="31" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><rect x="9" y="16" width="22" height="8" rx="3" fill="#ffd23f" ${st}/><text x="20" y="23" font-size="9" font-weight="800" text-anchor="middle" fill="#1d2550">×3</text>`,
-    tunnel:`<rect x="7" y="4" width="26" height="9" rx="4.5" fill="#1d2550" stroke="${c}" stroke-width="3"/><rect x="13" y="13" width="14" height="14" fill="#9fd8ff" opacity=".7"/><rect x="7" y="27" width="26" height="9" rx="4.5" fill="#1d2550" stroke="${c}" stroke-width="3"/><path d="M20 16 V25 M16 21 L20 25 L24 21" stroke="#1d2550" stroke-width="2.5" fill="none"/>`,
-    cannon:`<circle cx="15" cy="22" r="10" fill="${c}" ${st}/><rect x="15" y="17" width="20" height="10" rx="4" fill="#1d2550"/><circle cx="15" cy="22" r="4" fill="#fff" ${st}/>`,
-    erase:`<circle cx="18" cy="23" r="11" fill="#1d2550"/><path d="M25 15 Q29 8 34 9" stroke="#ff5f9e" stroke-width="3" fill="none"/><circle cx="34" cy="9" r="3.5" fill="#ffd23f" ${st}/>`}[t]||''}</svg>`;
+    erase:`<circle cx="18" cy="23" r="11" fill="#1d2550"/><path d="M25 15 Q29 8 34 9" stroke="#ff5f9e" stroke-width="3" fill="none"/><circle cx="34" cy="9" r="3.5" fill="#ffd23f" ${st}/>`}[t]||(GIM[t]&&GIM[t].icon?GIM[t].icon(c,st):'')}</svg>`;
 }
 /* 向き:バンパー・ゲート・トンネルは ui.ang(R120 の番号、0=横)、大砲は ui.canV(60=真左〜90=真上〜120=真右)。
    1目盛り=3°、ボタンとキーは5目盛り(15°)ずつ */
@@ -678,7 +591,7 @@ function rotate(d,steps){const g=GIM[ui.tool];if(!g)return;if(g.aim)ui.canV=Math
 function setHint(m){const el=$('hint');el.textContent=m;el.hidden=!m}
 let toastT=0;function setStatus(m,bad,soft){if(!bad||soft)return;SFX.play('bad');const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},1800)}
 // 得点はゴールに描くので、得点・人数・ずらしが変わったときだけ盤面の絵を描き直す
-let scoreKey='';function syncScores(){const k=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(ui.tool==='gate'?RS.gateLow:0)+'|'+!!(match&&match.done);if(k!==scoreKey)drawFace()}
+let scoreKey='';function syncScores(){const k=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey():0)+'|'+!!(match&&match.done);if(k!==scoreKey)drawFace()}
 function buildParams(){$('params').innerHTML=PARAMS.map(([k,lab,unit,mn,mx,st])=>`<label class="rng"><span>${lab}</span><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}"><output data-o="${k}"></output></label>`).join('')}
 function syncParams(){PARAMS.forEach(([k,,unit,,,st])=>{const i=document.querySelector(`#params input[data-k="${k}"]`),o=document.querySelector(`#params output[data-o="${k}"]`);if(!i)return;i.value=RS[k];const dp=String(st).includes('.')?String(st).split('.')[1].length:0;o.textContent=(+RS[k]).toFixed(dp)+(unit||'');o.style.color=RS[k]!==RS0[k]?'var(--pink)':''})}
 const on2=(sel,f)=>document.querySelectorAll(sel).forEach(b=>b.classList.toggle('on',f(b.dataset.v)));
@@ -734,7 +647,7 @@ function enterPhase(ph){
 }
 function beginTurn(){
   const f=FLOW[match.ph];ui.owner=simPh()&&match.net?match.me:curPlayer();ui.tab=f.what;cancelPend();clearDraft();ui.touchPrev=null;
-  if(f.what==='t')ui.tool='pen';else if(!GIM[ui.tool])ui.tool='bumper';previewKey='';
+  if(f.what==='t')ui.tool='pen';else if(!GIM[ui.tool])ui.tool=GIM_KEYS[0];previewKey='';
   match.tStart=performance.now();match.tickS=-1;turnFx();
 }
 function afterPlan(by){
@@ -782,7 +695,7 @@ function applyAct(a){
       let x=0;for(const pts of ls){const p=makeLine(world,pts,a.by);world.pieces.push(p);x=pts[0][0]}
       if(a.by===ui.owner)clearDraft();SFX.play('place',{x});changed();afterPlace()}
     else{const[kind,ang,x,y,ex]=a.p;if(!GIM[kind])return;
-      const p=makePiece(world,kind,ang|0,x,y,a.by,ex);if(validate(world,p)||(kind==='tunnel'&&!hasExit(p))){world.nextId--;return}
+      const p=makePiece(world,kind,ang|0,x,y,a.by,ex);if(validate(world,p)||!gReady(p)){world.nextId--;return}
       if(simPh()){world.nextId--;match.plans[a.by]=[kind,p.a,p.x,p.y,{...p.st}];afterPlan(a.by);refreshUI();return}
       world.pieces.push(p);if(a.by===ui.owner){ui.pend=null;setHint('');ui.touchPrev=null}SFX.play('place',{x:p.x});changed();afterPlace()}}
   else if(a.k==='pass'){if(simPh()){match.plans[a.by]=null;afterPlan(a.by)}else{if(a.by===ui.owner)clearDraft();afterPlace()}}
@@ -894,28 +807,22 @@ function cpuGimCand(C){
   if(Rn()<ty.G&&(ohot.length||roads.length)){if(roads.length&&(!ohot.length||Rn()<.5)){const r=roads[Math.floor(Rn()*Rn()*roads.length)],q=r.p.pts[r.i];h=[q[0],q[1]-BR-14]}else h=ohot[Math.floor(Rn()*Rn()*ohot.length)]}
   else h=hot.length?hot[Math.floor(Rn()*Rn()*hot.length)]:[W/2,300];
   const x=Math.round(h[0]+Math.floor(Rn()*31)-15),y=Math.round(h[1]+Math.floor(Rn()*31)-15),a=5*Math.floor(Rn()*24);let ex=null;
-  let ctl=null;
-  if(kind==='tunnel'){// 入口はよく通る場所、出口は自分のゴールの方へ。途中の折れ目は自由(向きの制限はない)
-    const tx=gx+(Rn()-.5)*goalW(w.N)*.6,ty2=y+60+Rn()*240,mx=(x+tx)/2+(Rn()-.5)*160,my=(y+ty2)/2+(Rn()-.5)*120;ctl=[[x,y],[mx,my],[tx,ty2]];ex={pts:cpuTunPts(ctl)}}
-  else if(kind==='cannon')ex={a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]};
+  let ctl=null;const cc=GIM[kind].cpu&&GIM[kind].cpu.cand;if(cc){const r=cc(C,x,y,Rn);ex=r.ex;ctl=r.ctl||null}   // ギミックごとの候補の形(gimmicks.js の cpu)
   return ctl?[kind,0,x,y,ex,ctl]:[kind,a,x,y,ex];
 }
-// トンネルの候補の折れ線(制御点)→ 通り道(12px ごとの点、長さの上限まで)
-function cpuTunPts(ctl){return strokeOf(ctl.map((q,i)=>{if(!i)return[q[0],q[1]];const z=clampPt(q[0],q[1]);return[Math.round(z[0]),Math.round(z[1])]}),RS.tunInk)}
 function cpuGimMut(C,c){
   const{Rn}=C,[k,a,x,y,ex]=c,n=[k,a,x,y,ex?{...ex}:null],d=6+Math.floor(Rn()*19),j=()=>Math.floor(Rn()*(2*d+1))-d,r=Rn();
-  if(k==='tunnel'){const ctl=c[5].map(q=>q.slice());if(r<.4){const dx=j(),dy=j();for(const q of ctl){q[0]+=dx;q[1]+=dy}}else{const q=ctl[1+Math.floor(Rn()*2)];q[0]+=j()*2;q[1]+=j()*2}   // 形ごと動かす/折れ目か出口を動かす
-    ctl[0]=[Math.round(ctl[0][0]),Math.round(ctl[0][1])];return['tunnel',0,ctl[0][0],ctl[0][1],{pts:cpuTunPts(ctl)},ctl]}
+  const gc=GIM[k].cpu;if(gc&&gc.mut)return gc.mut(C,c,Rn,j,r);   // 直し方をまるごと決めるギミック(トンネル)
   if(r<.45){n[2]+=j();n[3]+=j()}   // 動かす
   else if(r<.75&&GIM[k].rot)n[1]=A120(a+(Rn()<.5?-1:1)*(1+Math.floor(Rn()*5)));                   // 3〜15°回す
-  else if(k==='cannon')n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)));
+  else if(gc&&gc.tweak)gc.tweak(n,Rn);   // ギミックごとの直し方(大砲の撃つ向き)
   else{n[2]+=j();n[3]+=j()}
   return n;
 }
 // 候補を盤面 w に置くパーツにする。置けなければ null
 function cpuBuild(w,what,c,seat){
   if(what==='t'){const ss=cpuStrokes(c);if(!ss.length)return null;const ps=[];for(const pts of ss){const p=makeLine({nextId:-1},pts,seat);if(validate(w,p))return null;ps.push(p)}return ps}
-  const[k,a,x,y,ex]=c,p=makePiece({nextId:-1},k,a,x,y,seat,ex);if(validate(w,p)||(k==='tunnel'&&!hasExit(p)))return null;return[p];
+  const[k,a,x,y,ex]=c,p=makePiece({nextId:-1},k,a,x,y,seat,ex);if(validate(w,p)||!gReady(p))return null;return[p];
 }
 /* 試し打ちの位置:bs 球の束ごとに、レール全体へ均等に散らして順番を混ぜる(偏ると、たまたまの当たり外れで候補を選んでしまう) */
 function cpuShots(Rn,n,bs,o){const out=[];
@@ -1151,7 +1058,7 @@ function syncAgroup(){const g=document.querySelector('.agroup'),ac=document.quer
   const k=[...document.querySelectorAll('#bottom [id]')].map(e=>e.hidden?0:1).join('');if(k!==agKey){agKey=k;fit()}}
 // 自分のギミックの手番に、道具の帯へ出す一言
 function syncMInfo(){const el=$('mInfo'),show=placePh()&&!penPh()&&myTurn();el.hidden=!show;if(!show)return;
-  const t=match.wait?'送信中…':GIM[ui.tool]?(ui.tool==='tunnel'?'トンネル:入口から出口までなぞる(向きは自由)':`${esc(nameOf(ui.tool))}:置く場所をタップ`):'置くギミックを選ぶ';
+  const t=match.wait?'送信中…':GIM[ui.tool]?(GIM[ui.tool].hint||`${esc(nameOf(ui.tool))}:置く場所をタップ`):'置くギミックを選ぶ';
   const h=`<span class="t">${t}</span>`;if(el.innerHTML!==h)el.innerHTML=h}
 /* インクの残り(線の手番だけ)。引いている間は毎フレーム更新する */
 let inkKey='';
@@ -1161,7 +1068,7 @@ function syncInk(){const show=penPh()&&myTurn(),left=show?inkLeft():0,k=show+'|'
 function pickTool(t){if(inMatch()&&FLOW[match.ph].k==='place'&&(FLOW[match.ph].what==='t'?t!=='pen':!GIM[t]))return;ui.tool=ui.tool===t&&!inMatch()?'aim':t;ui.touchPrev=null;previewKey='';cancelPend();refreshUI();setStatus(ui.tool==='aim'?'発射モード':ui.tool==='erase'?'消す線・ギミックをクリック':ui.tool==='pen'?'ドラッグで線を引く':`${nameOf(t)}:置く場所をクリック`)}
 function gridChanged(){clearPieceObjs();if(previewObj){scene.remove(previewObj.g);previewObj=null}previewKey='';drawFace()}
 $('tools').addEventListener('click',e=>{const b=e.target.closest('.tool');if(b)pickTool(b.dataset.t)});
-$('tabSeg').onclick=e=>{const v=e.target.dataset.v;if(v&&!match){ui.tab=v;if(v==='t'&&GIM[ui.tool])ui.tool='pen';else if(v==='g'&&!GIM[ui.tool])ui.tool='bumper';cancelPend();previewKey='';refreshUI();drawFace();$('tools').scrollLeft=0}};
+$('tabSeg').onclick=e=>{const v=e.target.dataset.v;if(v&&!match){ui.tab=v;if(v==='t'&&GIM[ui.tool])ui.tool='pen';else if(v==='g'&&!GIM[ui.tool])ui.tool=GIM_KEYS[0];cancelPend();previewKey='';refreshUI();drawFace();$('tools').scrollLeft=0}};
 $('rdN').oninput=e=>{ui.rdN=+e.target.value;refreshUI()};
 $('rdGapSeg').onclick=e=>{const v=e.target.dataset.v;if(v!=null){ui.rdGap=+v;refreshUI()}};
 $('rdOn').onchange=e=>{ui.rdOn=e.target.checked;refreshUI()};
@@ -1187,7 +1094,7 @@ $('paramReset').onclick=()=>{if(match&&match.net&&inMatch())return setStatus('�
 $('seedB').onclick=()=>{world.seed=(Math.imul(world.seed^0x5bd1e995,0x01000193)>>>0)%100000;changed()};
 $('nSeg').onclick=e=>{const v=+e.target.dataset.v;if(!v||v===world.N||live)return;pushUndo();world.N=v;world.shift=0;world.go=undefined;world.pieces.forEach(p=>{if(p.owner>=v)p.owner%=v});if(ui.owner>=v)ui.owner=0;clearPieceObjs();buildDividers();drawFace();changed()};
 $('shiftSeg').onclick=e=>{const v=e.target.dataset.v;if(v==null||live)return;world.shift=+v;world.go=undefined;drawFace();changed()};
-$('resetSt').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(p.kind==='cannon'){p.st.load=0;p.st.t=0}});changed()};
+$('resetSt').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{const g=GIM[p.kind];if(g&&g.reset)g.reset(p)});changed()};
 $('resetTally').onclick=()=>{world.tally=[0,0,0,0];refreshUI()};
 $('repair').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(isLine(p))p.hp=p.hp.map(v=>v>0?RS.lineHp:v);else p.hp=100});changed();setStatus('耐久を全回復しました(壊れた所は戻りません)')};
 $('clearAll').onclick=()=>{if(live)return;pushUndo();world.pieces=[];changed();setStatus('盤面を空にしました(取り消しで戻せます)')};
@@ -1303,16 +1210,17 @@ const tpKey=()=>ui.tpath&&ui.tpath.length?ui.tpath.length+':'+ui.tpath[ui.tpath.
 const rpt=q=>[Math.round(Math.max(-200,Math.min(W+200,q.x))),Math.round(Math.max(GY0-40,Math.min(GYB+40,q.y)))];
 // 置こうとしているもの c={k:種類,a:向き,ca:大砲の向き,x,y,p:トンネルの道}から候補を作る(自分のプレビューと、オンラインで相手の位置を見せるのに使う)
 function candOf(w,c,owner){
-  if(c.k==='tunnel'&&Array.isArray(c.p)&&c.p.length>1){const P=c.p.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[0,0]);return makePiece(w,'tunnel',0,P[0][0],P[0][1],owner,{pts:P})}
-  return makePiece(w,c.k,c.a,c.x,c.y,owner,c.k==='cannon'?{a:c.ca%120}:null);
+  const g=GIM[c.k];if(g.path){if(!(Array.isArray(c.p)&&c.p.length>1))return makePiece(w,c.k,c.a,c.x,c.y,owner,null);const ex=g.intent(c);return makePiece(w,c.k,0,ex.pts[0][0],ex.pts[0][1],owner,ex)}   // なぞって置くもの:道の始まりが置く位置
+  return makePiece(w,c.k,c.a,c.x,c.y,owner,g.intent?g.intent(c):null);
 }
-const curIntent=(x,y)=>({k:ui.tool,a:ui.ang,ca:ui.canV,x,y,p:ui.tool==='tunnel'&&ui.tpath&&ui.tpath.length>1?ui.tpath.map(q=>[q[0],q[1]]):null});
+const pathOf=t=>GIM[t]&&GIM[t].path||null,isPathTool=()=>!!pathOf(ui.tool);   // なぞって置くギミック(トンネル)
+const curIntent=(x,y)=>({k:ui.tool,a:ui.ang,ca:ui.canV,x,y,p:isPathTool()&&ui.tpath&&ui.tpath.length>1?ui.tpath.map(q=>[q[0],q[1]]):null});
 function candidate(x,y){return candOf({nextId:-1},curIntent(x,y),ui.owner)}
 function checkAt(x,y){const key=[ui.ver,ui.tool,ui.ang,ui.canV,x,y,tpKey()].join(',');if(vcache.key!==key){vcache.key=key;
-  vcache.msg=validate(world,candidate(x,y),ui.tool==='tunnel'&&!(ui.tpath&&ui.tpath.length>1))}return vcache.msg}
+  vcache.msg=validate(world,candidate(x,y),isPathTool()&&!(ui.tpath&&ui.tpath.length>1))}return vcache.msg}
 function cancelPend(){if(!ui.pend&&!ui.tpath&&!ui.tdrag)return;ui.pend=null;ui.tpath=null;ui.tdrag=null;vcache.key='';previewKey='';setHint('')}
 function tryPlace(x,y){if(live){setStatus('玉が落ち終わるまで置けません',true);return}if(match&&!myTurn()){setStatus(match.wait?'送信中です':simPh()?'置き場所は決定済みです。公開を待っています':'相手の番です',true);return}if(!GIM[ui.tool])return;const msg=checkAt(x,y);if(msg){setStatus('置けません:'+msg,true);return}
-  if(ui.tool==='tunnel'&&!(ui.tpath&&ui.tpath.length>1)){setStatus('トンネルは、入口から出口までなぞって引きます',true);return}
+  if(isPathTool()&&!(ui.tpath&&ui.tpath.length>1)){setStatus(pathOf(ui.tool).short,true);return}
   const cd=candidate(x,y);
   if(match){ui.pend=null;ui.tpath=null;setHint('');ui.touchPrev=null;act({k:'place',by:ui.owner,tk:turnKey(),p:[cd.kind,cd.a,cd.x,cd.y,cd.st]});return}
   pushUndo();cd.id=world.nextId++;world.pieces.push(cd);ui.pend=null;ui.tpath=null;setHint('');ui.touchPrev=null;changed();SFX.play('place',{x})}
@@ -1330,15 +1238,15 @@ function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;
 function setTouchPrev(x,y){ui.touchPrev={x,y}}
 renderer.domElement.addEventListener('pointerdown',e=>{if(!placing()||live)return;const q=toBoard(e);if(!q)return;
   if(ui.tool==='pen'){if(e.pointerType==='mouse'&&e.button!==0)return;if(q.y<GY0-40||q.y>GYB+40)return;startStroke(q);try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}return}
-  if(ui.tool==='tunnel'){if(e.pointerType==='mouse'&&e.button!==0)return;if(q.y<GY0-30||q.y>GYB+30)return;const c=clampPt(q.x,q.y),x=Math.round(c[0]),y=Math.round(c[1]),m=validate(world,makePiece({nextId:-1},'tunnel',0,x,y,ui.owner),true);
-    if(m){setStatus('置けません:'+m,true);return}ui.tdrag=strokeNew(x,y);ui.tdrag.full=false;ui.tpath=ui.tdrag.pts;ui.touchPrev=null;ui.hover=q;vcache.key='';previewKey='';setHint('出口までなぞってください(向きは自由)');
+  if(isPathTool()){if(e.pointerType==='mouse'&&e.button!==0)return;if(q.y<GY0-30||q.y>GYB+30)return;const c=clampPt(q.x,q.y),x=Math.round(c[0]),y=Math.round(c[1]),m=validate(world,makePiece({nextId:-1},ui.tool,0,x,y,ui.owner),true);
+    if(m){setStatus('置けません:'+m,true);return}ui.tdrag=strokeNew(x,y);ui.tdrag.full=false;ui.tpath=ui.tdrag.pts;ui.touchPrev=null;ui.hover=q;vcache.key='';previewKey='';setHint(pathOf(ui.tool).start);
     try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}refreshUI();return}
   if(e.pointerType==='mouse')return;
   ui.drag={sx:q.x,sy:q.y,bx:ui.touchPrev?ui.touchPrev.x:q.x,by:ui.touchPrev?ui.touchPrev.y:q.y,moved:false,had:!!ui.touchPrev};
   if(!ui.touchPrev){setTouchPrev(q.x,q.y);refreshUI()}try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}});
 renderer.domElement.addEventListener('pointermove',e=>{const q=toBoard(e);
   if(ui.stroke){if(q)moveStroke(q);return}
-  if(ui.tdrag){if(q){const[x,y]=clampPt(q.x,q.y);if(strokeAdd(ui.tdrag,x,y,RS.tunInk)&&!ui.tdrag.full){ui.tdrag.full=true;setStatus(`トンネルの長さはここまで(${RS.tunInk}px)`,true)}ui.tpath=ui.tdrag.pts;ui.hover=q}return}
+  if(ui.tdrag){if(q){const[x,y]=clampPt(q.x,q.y);const pg=pathOf(ui.tool);if(pg&&strokeAdd(ui.tdrag,x,y,pg.ink())&&!ui.tdrag.full){ui.tdrag.full=true;setStatus(pg.full(pg.ink()),true)}ui.tpath=ui.tdrag.pts;ui.hover=q}return}
   if(e.pointerType==='mouse'){ui.hover=q;ui.touchPrev=null;return}
   const d=ui.drag;if(!d||!q)return;const dx=q.x-d.sx,dy=q.y-d.sy;if(!d.moved&&dx*dx+dy*dy<64)return;d.moved=true;
   const x=Math.max(2,Math.min(W-2,d.bx+dx)),y=Math.max(GY0-30,Math.min(GYB+30,d.by+dy));const old=ui.touchPrev;setTouchPrev(x,y);
@@ -1347,8 +1255,8 @@ renderer.domElement.addEventListener('pointerleave',()=>{ui.hover=null});
 renderer.domElement.addEventListener('pointercancel',()=>{if(ui.stroke){ui.stroke=null;draftKey=''}if(ui.tdrag){ui.tdrag=null;cancelPend();refreshUI()}ui.drag=null});
 renderer.domElement.addEventListener('pointerup',e=>{const q=toBoard(e);
   if(ui.stroke){endStroke(q);return}
-  if(ui.tdrag){const st=ui.tdrag;ui.tdrag=null;if(q){const[x,y]=clampPt(q.x,q.y);strokeEnd(st,x,y,RS.tunInk)}ui.tpath=st.pts;setHint('');
-    if(st.len<TUN_MIN){cancelPend();refreshUI();setStatus('トンネルは、入口から出口までなぞって引きます',true);return}
+  if(ui.tdrag){const st=ui.tdrag;ui.tdrag=null;const pg=pathOf(ui.tool)||{ink:()=>0,min:0,short:''};if(q){const[x,y]=clampPt(q.x,q.y);strokeEnd(st,x,y,pg.ink())}ui.tpath=st.pts;setHint('');
+    if(st.len<pg.min){cancelPend();refreshUI();setStatus(pg.short,true);return}
     const z=st.pts[st.pts.length-1],m=checkAt(z[0],z[1]);
     if(e.pointerType==='mouse'){if(m){cancelPend();refreshUI();setStatus('置けません:'+m,true);return}tryPlace(z[0],z[1]);return}
     setTouchPrev(z[0],z[1]);refreshUI();setStatus(m?'置けません:'+m:'「ここに置く」で確定(なぞり直してもOK)',!!m);return}
@@ -1375,7 +1283,7 @@ addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;cons
   else if(k==='Escape'){if(sheetOpen)openSheet(null);else if(ui.pend||ui.tpath){cancelPend();refreshUI()}else if(!inMatch())pickTool('aim')}});
 
 function updatePreview(){
-  const tz=ui.tool==='tunnel'&&ui.tpath&&ui.tpath.length>1?ui.tpath[ui.tpath.length-1]:null,q=tz?{x:tz[0],y:tz[1]}:ui.touchPrev?{x:ui.touchPrev.x,y:ui.touchPrev.y}:ui.hover;
+  const tz=isPathTool()&&ui.tpath&&ui.tpath.length>1?ui.tpath[ui.tpath.length-1]:null,q=tz?{x:tz[0],y:tz[1]}:ui.touchPrev?{x:ui.touchPrev.x,y:ui.touchPrev.y}:ui.hover;
   if(!placing()||!GIM[ui.tool]||!q||q.y<GY0-30||q.y>GYB+30||live){if(previewObj){scene.remove(previewObj.g);previewObj=null;previewKey=''}return}
   const[x,y]=rpt(q),msg=checkAt(x,y),key=[ui.tool,ui.ang,ui.canV,x,y,ui.owner,tpKey(),!!msg].join(',');
   if(key===previewKey)return;previewKey=key;if(previewObj)scene.remove(previewObj.g);
@@ -1404,12 +1312,7 @@ function showDraft(){
   draftObj=lineGhost(list,ui.owner,!!(s&&s.bad));scene.add(draftObj);
 }
 // 大砲は撃つ向きを矢印で見せる
-function addAim(obj,cd){
-  if(cd.kind==='cannon'){const cx=cd.x,cy=cd.y,d=R120[cd.st.a],e=[cx+d[0]*150,cy+d[1]*150],n=[-d[1],d[0]],h=18;
-    const ar=new THREE.Group(),gp=obj.g.position;ar.position.set(-gp.x,-gp.y,0);   // 線は盤面の座標で描くので、ギミックの置き位置のぶんを打ち消す
-    ar.add(thickLine([[cx+d[0]*34,cy+d[1]*34],e],0x1d2550,.9));
-    ar.add(thickLine([[e[0]-d[0]*h+n[0]*h*.7,e[1]-d[1]*h+n[1]*h*.7],e,[e[0]-d[0]*h-n[0]*h*.7,e[1]-d[1]*h-n[1]*h*.7]],0x1d2550,.9));obj.g.add(ar)}
-}
+function addAim(obj,cd){const g=GIM[cd.kind];if(g&&g.aimView)g.aimView(obj,cd)}
 /* オンライン:手番の人が置こうとしている位置(線の手番では引いている線)を0.5秒ごとに送り、ほかの人の画面にその人の色の半透明で出す(描画だけで、試合の状態には関わらない) */
 let curSentT=0,curSent='',remoteObj=null,remoteKey='';
 function sendCursor(now){
@@ -1525,4 +1428,3 @@ function start(d){
 }
 window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});
-}
