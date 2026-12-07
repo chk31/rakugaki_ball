@@ -916,7 +916,7 @@ function startDrop(){
 function exitMatch(){if(live)return;lastWin=null;$('winPop').hidden=true;ui.stamp=null;if(match&&match.net)window.NET.leave();match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
 function renderBanner(){
   const el=$('banner');if(!match){if(!el.hidden){el.hidden=true;fit()}return}
-  const dot=i=>`<b class="dot" style="--c:${PC[i]}"></b>`,step=`<span class="ph">${Math.min(match.ph+1,FLOW.length)}/${FLOW.length}</span>`;let h;
+  const dot=i=>`<b class="dot" style="--c:${PC[i]}"></b>`;let h;
   if(match.lost)h=`<b>${esc(match.lost)}</b><button class="btn y" data-a="home">メニューへ</button>`;
   else if(match.done){const t=world.tally.slice(0,world.N),mx=Math.max(...t),win=t.map((v,i)=>v===mx?i:-1).filter(i=>i>=0);
     const again=!match.net||(window.NET.isHost&&window.NET.online>=2)?'<button class="btn y" data-a="again">もう一度</button>':'';
@@ -924,11 +924,11 @@ function renderBanner(){
   else{const f=FLOW[match.ph];
     const tmr=match.limit?'<span class="tm" id="tm"><i></i><b></b></span>':'',pass='<button class="btn" data-a="pass">パス</button>';
     if(f.k==='place'&&simPh()){const ds=[...Array(world.N).keys()].map(i=>`<b class="dot${planned(i)?'':' off'}" style="--c:${PC[i]}"></b>`).join('');
-      if(match.net){const mine=!planned(match.me);h=`${step}<b>${mine?'同時にギミック':'公開待ち'}</b><span class="dots">${ds}</span>${mine?tmr+pass:''}`}
-      else{const who=curPlayer(),cp=isCpu(who);h=`${step}${dot(who)}<b>${esc(pname(who))}の番</b><span>${cp?'考え中…':'ギミック(ひみつ)'}</span>${cp?'':tmr+pass}`}}
+      if(match.net){const mine=!planned(match.me);h=`<b>${mine?'同時にギミック':'公開待ち'}</b><span class="dots">${ds}</span>${mine?tmr+pass:''}`}
+      else{const who=curPlayer(),cp=isCpu(who);h=`${dot(who)}<b>${esc(pname(who))}の番</b><span>${cp?'考え中…':'ギミック'}</span>${cp?'':tmr+pass}`}}
     else if(f.k==='place'){const who=curPlayer(),mine=!match.net||who===match.me,k=Math.floor(match.turn/match.order.length)+1;
-      const cp=isCpu(who);h=`${step}${dot(who)}<b>${match.net&&mine?'あなた':esc(pname(who))}の番</b><span>${cp?'考え中…':(f.what==='t'?'線を引く':'ギミック')+(f.rounds>1?` ${k}/${f.rounds}`:'')}</span>${match.limit&&!cp?'<span class="tm" id="tm"><i></i><b></b></span>':''}${mine&&!cp?'<button class="btn" data-a="pass">パス</button>':''}`}
-    else{const n=dropN(match.ph);h=`${step}<b>${match.dropping?n+'球 落下中…':'ランダムに'+n+'球'}</b>${match.dropping||canDrop()?'':'<span>ホストが落とします</span>'}`}}
+      const cp=isCpu(who);h=`${dot(who)}<b>${match.net&&mine?'あなた':esc(pname(who))}の番</b><span>${cp?'考え中…':(f.what==='t'?'線を引く':'ギミック')+(f.rounds>1?` ${k}/${f.rounds}`:'')}</span>${match.limit&&!cp?'<span class="tm" id="tm"><i></i><b></b></span>':''}${mine&&!cp?'<button class="btn" data-a="pass">パス</button>':''}`}
+    else{const n=dropN(match.ph);h=`<b>${match.dropping?n+'球 落下中…':'ランダムに'+n+'球'}</b>${match.dropping||canDrop()?'':'<span>ホストが落とします</span>'}`}}
   if(el.innerHTML!==h){el.innerHTML=h;el.hidden=false;fit()}
 }
 // 手番が始まったときの演出(描画側のみ)。オンラインでは自分の番を大きく知らせる
@@ -971,7 +971,8 @@ function refreshUI(){
   const mt=!!match,pen=penPh()&&myTurn(),gimT=placePh()&&!penPh()&&myTurn();
   $('tools').innerHTML=(ui.tab==='g'?Object.keys(GIM):['pen']).map(tb).join('')+(match?'':tb('erase'));
   // 試合では、選ぶ物があるとき(自分のギミックの手番)だけ道具の列を出す。ペン・ギミックの切り替えと色はラボだけ
-  $('tools').hidden=mt&&!gimT;$('tabSeg').hidden=$('owners').hidden=mt;$('palette').classList.toggle('slim',mt&&!gimT);syncMInfo();
+  // 試合では、道具の帯は自分のギミックの手番だけ出す(ペンの手番・ほかの人の番・落とす段階は、上の帯と最下部の進みの帯で足りる)
+  $('palette').hidden=mt&&!gimT;$('tabSeg').hidden=$('owners').hidden=mt;syncMInfo();
   $('owners').innerHTML=[...Array(world.N).keys()].map(i=>`<button class="${i===ui.owner?'on':''}" style="--c:${PC[i]}" data-o="${i}" aria-label="${PN[i]}"${match&&i!==ui.owner?' disabled':''}>${PN[i]}</button>`).join('');
   on2('#tabSeg button',v=>v===ui.tab);
   const on=on2;
@@ -990,23 +991,30 @@ function refreshUI(){
   // 試合では、発射・検証のタブと盤面タブのラボ用の操作を出さない
   for(const k of['shoot','bulk'])document.querySelector(`#wtabs [data-s="${k}"]`).hidden=mt;$('labBoard').hidden=mt;
   if(mt&&(ui.winTab==='shoot'||ui.winTab==='bulk')){ui.winTab='match';if(sheetOpen)openSheet('match')}
-  renderSaves();renderBanner();renderStampUI();syncInk();syncAgroup();
+  renderSaves();renderBanner();renderFlow();renderStampUI();syncInk();syncAgroup();
 }
+/* 最下部の進みの帯:試合の全段階を並べ、済んだ段階は薄く、いまの段階は大きくして手番の順(色の丸)を出す */
+function renderFlow(){const el=$('flow');if(!match){if(!el.hidden){el.hidden=true;fit()}return}
+  const cur=match.done?FLOW.length:match.ph;
+  const h=FLOW.map((f,i)=>{const lb=f.k==='drop'?`落とす ${dropN(i)}球`:(f.what==='t'?'線':'ギミック')+(f.rounds>1?`×${f.rounds}`:''),sl=f.k==='drop'?`▼${dropN(i)}`:(f.what==='t'?'線':'ギミ')+(f.rounds>1?`×${f.rounds}`:'');let od='';
+    if(i===cur&&f.k==='place'){const ord=match.order,tot=ord.length*f.rounds;
+      if(simPh())od=ord.map(s=>`<b class="${planned(s)?'past':(match.net?s===match.me:s===curPlayer())?'cur':''}" style="--c:${PC[s]}"></b>`).join('');
+      else od=[...Array(tot).keys()].map(t=>`<b class="${t<match.turn?'past':t===match.turn?'cur':''}" style="--c:${PC[ord[t%ord.length]]}"></b>`+(f.rounds>1&&(t+1)%ord.length===0&&t<tot-1?'<em>›</em>':'')).join('');
+      od=`<span class="od">${od}</span>`}
+    return`<div class="st${i<cur?' done':i===cur?' now':''}" title="${lb}"><span class="lb">${lb}</span><span class="sl">${sl}</span>${od}</div>`}).join('');
+  if(el.innerHTML!==h){el.innerHTML=h;if(el.hidden){el.hidden=false;fit()}}}
 // 下の操作の枠は、中のボタンが全部隠れたら枠ごと隠す
 let agKey='';
 function syncAgroup(){const g=document.querySelector('.agroup'),ac=document.querySelector('.actions');g.hidden=![...g.children].some(b=>!b.hidden);ac.hidden=g.hidden&&$('fabShoot').hidden;
   const k=[...document.querySelectorAll('#bottom [id]')].map(e=>e.hidden?0:1).join('');if(k!==agKey){agKey=k;fit()}}
-// 試合中、操作のないときに下の帯に出す一言(手番の色と、いま何を待っているか)
-function syncMInfo(){const el=$('mInfo'),show=!!match&&!(penPh()&&myTurn());el.hidden=!show;if(!show)return;
-  const dot=i=>`<b class="dot" style="--c:${PC[i]}"></b>`,me=match.net?dot(match.me)+'<span class="me">あなた</span>':'';let t;
-  if(match.done)t='試合終了';else if(match.lost)t='接続が切れました';
-  else if(FLOW[match.ph].k==='drop')t=match.dropping?'玉を見守ろう':canDrop()?'「落とす!」で玉が降ってきます':'ホストが落とすのを待っています';
-  else if(match.wait)t='送信中…';else if(myTurn())t=GIM[ui.tool]?`${esc(nameOf(ui.tool))}:置く場所をタップ`:'置くギミックを選ぶ';else if(simPh())t='みんなが置き終わるのを待っています';
-  else{const w=curPlayer();t=`${dot(w)}${esc(pname(w))}が${FLOW[match.ph].what==='t'?'線を引いています':'ギミックを選んでいます'}`}
-  const h=`${me}<span class="t">${t}</span>`;if(el.innerHTML!==h)el.innerHTML=h}
+// 自分のギミックの手番に、道具の帯へ出す一言
+function syncMInfo(){const el=$('mInfo'),show=placePh()&&!penPh()&&myTurn();el.hidden=!show;if(!show)return;
+  const t=match.wait?'送信中…':GIM[ui.tool]?(ui.tool==='tunnel'?'トンネル:入口から出口まで下へなぞる':`${esc(nameOf(ui.tool))}:置く場所をタップ`):'置くギミックを選ぶ';
+  const h=`<span class="t">${t}</span>`;if(el.innerHTML!==h)el.innerHTML=h}
 /* インクの残り(線の手番だけ)。引いている間は毎フレーム更新する */
 let inkKey='';
-function syncInk(){const show=penPh()&&myTurn(),left=show?inkLeft():0,k=show+'|'+Math.round(left);if(k===inkKey)return;inkKey=k;$('inkRow').hidden=!show;if(!show)return;
+function syncInk(){const show=penPh()&&myTurn(),left=show?inkLeft():0,k=show+'|'+Math.round(left)+'|'+ui.owner;if(k===inkKey)return;inkKey=k;const el=$('inkRow');if(el.hidden===show){el.hidden=!show;fit()}if(!show)return;
+  el.style.setProperty('--pc',PC[ui.owner]);   // インクは自分の色(自分のゴールの色)
   $('inkI').style.width=(left/RS.ink*100)+'%';$('inkT').textContent=`のこり ${Math.round(left)}px`;$('inkRow').classList.toggle('empty',left<SEGL)}
 function pickTool(t){if(inMatch()&&FLOW[match.ph].k==='place'&&(FLOW[match.ph].what==='t'?t!=='pen':!GIM[t]))return;ui.tool=ui.tool===t&&!inMatch()?'aim':t;ui.touchPrev=null;previewKey='';cancelPend();refreshUI();setStatus(ui.tool==='aim'?'発射モード':ui.tool==='erase'?'消す線・ギミックをクリック':ui.tool==='pen'?'ドラッグで線を引く':`${nameOf(t)}:置く場所をクリック`)}
 function gridChanged(){clearPieceObjs();if(previewObj){scene.remove(previewObj.g);previewObj=null}previewKey='';drawFace()}
@@ -1216,10 +1224,20 @@ function updatePreview(){
 }
 /* 引いている途中の線と、確定前の下書きの線を半透明で見せる(引けない所にかかった線は灰色) */
 let draftObj=null,draftKey='';
-function lineGhost(list,owner,badLast){const g=new THREE.Group();list.forEach((pts,i)=>{if(pts.length<2)return;const p={kind:'line',owner,pts,hp:pts.slice(1).map(()=>1)};const o=buildPiece(p,badLast&&i===list.length-1?'#6e7391':PC[owner]);g.add(o.g)});g.position.z+=.05;onTop(g);return g}
+/* 確定前の線は、盤面にペンで描いたように平らに見せる(影なし・浮かせない)。確定すると立体の線になって浮き上がる。
+   区切りごとの丸い棒(カプセル)の形を盤面のすぐ上に並べ、1つの形にまとめて描く */
+function inkShapes(pts){const r=LR/10,out=[];
+  for(let i=1;i<pts.length;i++){const ax=X(pts[i-1][0]),ay=Y(pts[i-1][1]),bx=X(pts[i][0]),by=Y(pts[i][1]),an=Math.atan2(by-ay,bx-ax),nx=-Math.sin(an)*r,ny=Math.cos(an)*r,sh=new THREE.Shape();
+    sh.moveTo(ax+nx,ay+ny);sh.lineTo(bx+nx,by+ny);sh.absarc(bx,by,r,an+Math.PI/2,an-Math.PI/2,true);sh.lineTo(ax-nx,ay-ny);sh.absarc(ax,ay,r,an-Math.PI/2,an-Math.PI*1.5,true);out.push(sh)}
+  return out}
+function lineGhost(list,owner,badLast){const g=new THREE.Group();
+  list.forEach((pts,i)=>{if(pts.length<2)return;const col=badLast&&i===list.length-1?'#6e7391':PC[owner];
+    const m=new THREE.Mesh(new THREE.ShapeGeometry(inkShapes(pts),3),new THREE.MeshBasicMaterial({color:col,side:THREE.DoubleSide,transparent:true,opacity:.92,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}));
+    m.position.z=.02;m.castShadow=m.receiveShadow=false;g.add(m)});
+  g.traverse(o=>{o.renderOrder=3});return g}
 function showDraft(){
   const s=ui.stroke,k=ui.draft.length+'|'+(s?s.pts.length+'|'+!!s.bad:'-')+'|'+ui.owner+'|'+ui.ver+'|'+(cpuShow?cpuShow.reduce((n,p)=>n+p.length,0):'');
-  if(k===draftKey)return;draftKey=k;if(draftObj){scene.remove(draftObj);draftObj=null}
+  if(k===draftKey)return;draftKey=k;if(draftObj){scene.remove(draftObj);draftObj.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose()});draftObj=null}
   const list=ui.draft.slice();if(s)list.push(s.pts);if(cpuShow)list.push(...cpuShow.filter(p=>p.length>1));if(!list.length)return;
   draftObj=lineGhost(list,ui.owner,!!(s&&s.bad));scene.add(draftObj);
 }
@@ -1288,7 +1306,7 @@ function fitPts(){const e=EXW()/10,a=[];for(const sx of[-1,1])for(const y of[-46
 function fit(){const r=view.getBoundingClientRect(),w=r.width,h=r.height;if(!w||!h)return;renderer.setSize(w,h,false);
   const narrow=w<=700,sh=$('win'),open=!sh.hidden,bot=$('bottom').offsetHeight+4;
   document.documentElement.style.setProperty('--bot',bot+'px');
-  const bn=$('banner'),top=bn.hidden?8:bn.offsetHeight+18,right=open&&!narrow?sh.offsetWidth+24:0,ax0=10,ax1=w-right-10,ay0=top,ay1=h-bot,aw=Math.max(160,ax1-ax0),ah=Math.max(120,ay1-ay0),tx=(ax0+ax1)/2,ty=(ay0+ay1)/2;
+  const tp=$('top'),top=Math.max(narrow?54:8,tp.offsetHeight?tp.offsetHeight+18:8),right=open&&!narrow?sh.offsetWidth+24:0,ax0=10,ax1=w-right-10,ay0=top,ay1=h-bot,aw=Math.max(160,ax1-ax0),ah=Math.max(120,ay1-ay0),tx=(ax0+ax1)/2,ty=(ay0+ay1)/2;
   if(ui.view==='flat'){camera=orthoCam;const s=Math.min(aw/(62+EXW()/5),ah/92),hw=w/2/s,hh=h/2/s;Object.assign(orthoCam,{left:-hw,right:hw,top:hh,bottom:-hh});orthoCam.position.set(0,0,400);orthoCam.lookAt(0,0,0);orthoCam.setViewOffset(w,h,w/2-tx,h/2-ty,w,h);orthoCam.updateProjectionMatrix();return}
   camera=perspCam;perspCam.aspect=w/h;perspCam.clearViewOffset();
   const el=-22*Math.PI/180;let d=160,bb=null;
@@ -1339,6 +1357,6 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuDuel,CPU_LV,GIM,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuDuel,CPU_LV,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});
 }

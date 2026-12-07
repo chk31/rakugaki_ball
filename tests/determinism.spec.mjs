@@ -363,23 +363,28 @@ test('ゴールの演出:止めても落下全体の長さはほぼ同じ。数�
   await page.evaluate(() => window.__lab.setJuice(true));
 });
 
-test('試合の下の帯:その手番に使う物だけが出る(ラボ専用の操作は隠れる)', async ({ page }) => {
+test('試合の画面:その手番に使う物だけが出る(ラボ専用の操作は隠れる)。最下部に進みの帯', async ({ page }) => {
   const vis = () => page.evaluate(() => {
     const s = (id) => !document.getElementById(id).hidden;
-    return { tab: s('tabSeg'), owners: s('owners'), tools: s('tools'), ink: s('inkRow'), info: s('mInfo'), undo: s('undo'), rot: s('rotR'), shoot: s('fabShoot'), wShoot: !document.querySelector('#wtabs [data-s=shoot]').hidden, labBoard: s('labBoard') };
+    return { tab: s('tabSeg'), owners: s('owners'), pal: s('palette'), ink: s('inkRow'), info: s('mInfo'), undo: s('undo'), rot: s('rotR'), shoot: s('fabShoot'), flow: s('flow'), wShoot: !document.querySelector('#wtabs [data-s=shoot]').hidden, labBoard: s('labBoard'), banner: document.getElementById('banner').textContent };
   });
   await page.click('[data-go=lab]');
-  expect(await vis()).toMatchObject({ tab: true, owners: true, tools: true, ink: false, info: false, undo: true, shoot: true, wShoot: true, labBoard: true });
+  expect(await vis()).toMatchObject({ tab: true, owners: true, pal: true, ink: false, info: false, undo: true, shoot: true, flow: false, wShoot: true, labBoard: true });
   await page.evaluate(() => { window.__lab.ui.offTimer = false; window.__lab.startMatch(2); });
-  // 線の手番:インクの残りと取り消し・確定だけ
-  expect(await vis()).toMatchObject({ tab: false, owners: false, tools: false, ink: true, info: false, undo: true, rot: false, shoot: false, wShoot: false, labBoard: false });
+  // 線の手番:上にインクの残り、下は取り消し・確定だけ(道具の帯はない)
+  const pen = await vis();
+  expect(pen).toMatchObject({ pal: false, ink: true, undo: true, rot: false, shoot: false, flow: true, wShoot: false, labBoard: false });
+  expect(pen.banner).not.toMatch(/\d\/6/);   // 「1/6」のような進みの表記は帯に出さない
+  expect(await page.locator('#flow .st').count()).toBe(6);
+  expect(await page.locator('#flow .st.now .od b').count()).toBe(2);
   await page.evaluate(() => { window.__lab.matchPass(); window.__lab.matchPass(); });
-  // ギミックの手番:ギミックの一覧と回転
-  expect(await vis()).toMatchObject({ tools: true, ink: false, info: true, undo: false, rot: true, shoot: false });
+  // ギミックの手番:ギミックの一覧と一言、回転
+  expect(await vis()).toMatchObject({ pal: true, tab: false, owners: false, ink: false, info: true, undo: false, rot: true, shoot: false });
   await page.evaluate(() => { window.__lab.matchPass(); window.__lab.matchPass(); });
   // 落とす段階:「落とす!」のボタンだけ
-  expect(await vis()).toMatchObject({ tools: false, ink: false, info: true, undo: false, rot: false, shoot: true });
+  expect(await vis()).toMatchObject({ pal: false, ink: false, undo: false, rot: false, shoot: true, flow: true });
   expect(await page.locator('#fabShoot').textContent()).toContain('落とす!');
+  expect(await page.locator('#flow .st.done').count()).toBe(2);
 });
 
 test('CPU:同じ盤面・同じ種なら毎回同じ手で、置ける線・ギミックを返す', async ({ page }) => {
