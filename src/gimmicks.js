@@ -39,14 +39,26 @@
 const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
 const FAN_R=13,FAN_L=260,FAN_W=44,FAN_A=4200;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500よりずっと強い)
 const SPLIT_V=160,SPLIT_MAX=120;                           // 分裂ゲート:左右に分ける速さ、盤面の玉の数の上限(これ以上は割れない)
-const BH_R=110,BH_A=5600,BH_DRAG=.985,BH_CORE=20,BH_FP=22,BH_MAX=3;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限
+const BH_R=110,BH_A=5600,BH_DRAG=.985,BH_CORE=34,BH_FP=22,BH_MAX=3,BH_STAY=240;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限、引力圏に続けてこれだけいたら吸い込む(サブステップ=1秒)
 const COIN_R=12,COIN_V=15,COIN_N=3;                        // コイン:半径、玉に足す点、試合で最初に置く数
-const HID_H=40;                                            // かくれ線:長さの半分(80px)
+const HID_INK=200,HID_MIN=24;                              // かくれ線:引ける長さの上限と最短(px)
+/* かくれ線の形の条件:点は 12px ごと(線と同じ)、盤面の範囲の中、道のりは HID_MIN〜HID_INK、始点は置く位置 */
+function hidErr(p){const P=p.st.pts;if(P.length<2)return'線が短すぎます';if(P[0][0]!==p.x||P[0][1]!==p.y)return'線の形式が正しくありません';
+  for(let i=1;i<P.length;i++){const dx=P[i][0]-P[i-1][0],dy=P[i][1]-P[i-1][1];if(dx*dx+dy*dy>(SEGL+2)*(SEGL+2))return'線の形式が正しくありません'}
+  for(const q of P){const c=clampPt(q[0],q[1]);if(Math.abs(c[0]-q[0])>1||Math.abs(c[1]-q[1])>1)return'盤面の外にはみ出します'}
+  const L=lenOf(P);if(L>HID_INK+.5)return`かくれ線が長すぎます(${HID_INK}pxまで)`;if(L<HID_MIN)return'線が短すぎます';return''}
+const hidPts=ctl=>strokeOf(ctl.map((q,i)=>{const z=i?clampPt(q[0],q[1]):q;return[Math.round(z[0]),Math.round(z[1])]}),HID_INK);   // CPU の折れ線 → 12px ごとの点
 const MAG_B=12,MAG_R=120,MAG_A=2400;                       // 磁石:本体の半径、届く半径、強さ(中心で。離れるほど弱い)
 const LG_R=80,LG_K=.7,LG_FP=10;                            // 低重力エリア:円の半径、弱める割合(重力の7割を打ち消す)、占める半径(中心の印だけ)
 const PIN_R=20,PIN_HIT=9,PIN_B=8,PIN_V=380,PIN_C=3,PIN_CR=46;   // ピニャータ:半径、当たるたびに減る耐久(ふつうの1と合わせて10)、出る玉の数・速さ、出るコインの数・距離
 const ONI_B=18,ONI_T=150,ONI_ON=50,ONI_L=150,ONI_W=18;     // 鬼の首:頭の半径、火を吹く周期と長さ(ティック)、火の長さ・半幅
 const oniOn=t=>t%ONI_T>=ONI_T-ONI_ON;                      // 盤面のティック数 t のとき、火を吹いているか
+const ONI_DMG=1;                                           // 鬼の首の火:火の中の線(区切りごと)とギミックに、毎ティックこれだけダメージ(1回の火で50)
+/* 火の帯に入っている線の区切り・ギミックを焼く。線は区切りの両端と真ん中、ギミックは中心で見る(太さのぶん帯を広げる)。自分自身と、当たり判定のないギミックは焼かない */
+function oniBurn(w,p){const d=dirOf(p.a),pt={x:0,y:0},inF=(x,y,m)=>{pt.x=x;pt.y=y;return inBand(pt,p,d,ONI_L,ONI_W+m)};
+  for(const q of w.pieces){if(q===p)continue;
+    if(isLine(q)){for(let i=0;i<q.hp.length;i++){if(q.hp[i]<=0)continue;const a=q.pts[i],c=q.pts[i+1];if(inF(a[0],a[1],LR)||inF(c[0],c[1],LR)||inF((a[0]+c[0])/2,(a[1]+c[1])/2,LR))q.hp[i]-=ONI_DMG}}
+    else if(gimShapes(q).length&&inF(q.x,q.y,12))q.hp-=ONI_DMG}}
 const OW_H=26,OW_T=4;                                      // 一方通行の柵:長さの半分、柵の太さ(半分)
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
 const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
@@ -185,13 +197,16 @@ const GIM={
     fx:{split(e){floaty(e.x,e.y-16,'分裂!','#2fbf8f');SFX.play('gate',{x:e.x,v:2})}},
     icon:(c,st)=>`<rect x="4" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><rect x="31" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><path d="M20 30 V21 M20 21 L13 12 M20 21 L27 12" stroke="#1d2550" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="13" cy="11" r="3" fill="#7ee0c3" ${st}/><circle cx="27" cy="11" r="3" fill="#7ee0c3" ${st}/>`},
 
-  /* ブラックホール:半径 BH_R の中の玉を中心へ引き寄せる(少し減速させるので渦を巻いて落ちる)。中心(BH_CORE)まで来た玉は、置いた人のゴールの真上(発射レールの高さ)から落とし直す。
+  /* ブラックホール:半径 BH_R の中の玉を中心へ引き寄せる(少し減速させるので渦を巻いて落ちる)。中心(BH_CORE)まで来た玉と、引力圏に BH_STAY サブステップ続けていた玉は、置いた人のゴールの真上(発射レールの高さ)から落とし直す。
      1つの玉は BH_MAX 回まで(それ以降は引き寄せるだけ)。当たり判定なし */
   hole:{name:'ブラックホール',
     fp:p=>[[p.x,p.y,p.x,p.y,BH_FP]],
-    pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;if(d2>=BH_R*BH_R)return false;const d=Math.sqrt(d2);
-      if(d<BH_CORE&&(b.bh|0)<BH_MAX){const nx=Math.round(goalMid(w,p.owner));w.ev.push({t:'hole',x:p.x,y:p.y,nx,ny:RAILY,p:p.owner});
-        b.x=nx;b.y=RAILY;b.vx=0;b.vy=RS.drop;b.bh=(b.bh|0)+1;b.hs=b.age;b.pt=[];b.ct=[];return true}
+    pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;
+      if(d2>=BH_R*BH_R){if(b.bhp===p.id)b.bhp=0;return false}
+      if((b.bh|0)>=BH_MAX)return false;   // 吸い込まれる回数を使い切った玉は、もう引き寄せない(中心にたまって動けなくならないように)
+      b.bht=b.bhp===p.id?(b.bht|0)+1:1;b.bhp=p.id;const d=Math.sqrt(d2);
+      if(d<BH_CORE||b.bht>=BH_STAY){const nx=Math.round(goalMid(w,p.owner));w.ev.push({t:'hole',x:p.x,y:p.y,nx,ny:RAILY,p:p.owner});   // 中心に来たか、引力圏に長くいたら吸い込む(線に引っかかって止まらないように)
+        b.x=nx;b.y=RAILY;b.vx=0;b.vy=RS.drop;b.bh=(b.bh|0)+1;b.bhp=0;b.bht=0;b.hs=b.age;b.pt=[];b.ct=[];return true}
       if(d>1e-9){const k=BH_A*DT*(1-d/BH_R);b.vx=b.vx*BH_DRAG+dx/d*k;b.vy=b.vy*BH_DRAG+dy/d*k}return false},   // 引き寄せながら少しずつ減速させ、渦を巻いて落ちていくように
     view({ol,p,add,ghost,base}){ // 黒い穴と、回る降着円盤
       const core=add(M(new THREE.SphereGeometry(1.5,20,14),ghost?base:toon('#140f2a'),ol));core.position.z=.6;core.scale.z=.35;
@@ -214,21 +229,29 @@ const GIM={
     fx:{coin(e){floaty(e.x,e.y-16,'+'+COIN_V+'!','#ffb800');debris(e.x,e.y,'#ffd23f',12);SFX.play('gate',{x:e.x,v:e.v})}},
     icon:()=>`<circle cx="20" cy="20" r="14" fill="#ffd23f" stroke="#1d2550" stroke-width="2.5"/><circle cx="20" cy="20" r="9" fill="none" stroke="#e0a800" stroke-width="2.5"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#1d2550">+</text>`},
 
-  /* かくれ線:置いた人にしか見えない短い線(当たり判定あり)。玉が一度でも当たると全員に見えるようになる。
-     ほかの人に場所が分からないよう、重なりの判定には入らない(かくれ線の上にも、かくれ線を他の物の上にも置ける) */
-  hidden:{name:'かくれ線',rot:1,hidden:1,
-    init:()=>({seen:0}),
-    fp(p){const d=dirOf(p.a);return[[p.x-d[0]*HID_H,p.y-d[1]*HID_H,p.x+d[0]*HID_H,p.y+d[1]*HID_H,LR]]},
-    shapes(p){const d=dirOf(p.a);return[S(p.x-d[0]*HID_H,p.y-d[1]*HID_H,p.x+d[0]*HID_H,p.y+d[1]*HID_H,LR,{pid:p.id})]},
+  /* かくれ線:置いた人にしか見えない線。ふつうの線のように一筆でなぞって引く(長さ HID_INK まで、当たり判定あり)。玉が一度でも当たると全員に見えるようになる。
+     ほかの人に場所が分からないよう、重なりの判定に入らない(かくれ線の上にも、かくれ線を他の物の上にも置ける) */
+  hidden:{name:'かくれ線',hidden:1,hint:'かくれ線:相手には見えない線をなぞって引く(玉が当たるとばれる)',
+    init(x,y,ex){const pts=ex&&Array.isArray(ex.pts)?ex.pts.slice(0,200).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[x,y]):[[x,y]];return{seen:ex&&ex.seen?1:0,pts:pts.length?pts:[[x,y]]}},
+    fp(p){const P=p.st.pts,o=[];if(P.length<2)return[[p.x,p.y,p.x,p.y,LR]];for(let i=1;i<P.length;i++)o.push([P[i-1][0],P[i-1][1],P[i][0],P[i][1],LR]);return o},
+    shapes(p){const P=p.st.pts,o=[];for(let i=1;i<P.length;i++)o.push(S(P[i-1][0],P[i-1][1],P[i][0],P[i][1],LR,{pid:p.id}));return o},
     hit(w,b,p){if(!p.st.seen){p.st.seen=1;w.ev.push({t:'reveal',x:p.x,y:p.y})}},
     reset(p){p.st.seen=0},
-    view({ol,g,p,add,mat,ghost,L,d,cx,cy}){ // 線と同じ丸い棒。見えるのは置いた人だけ(当たったら全員)。見つかる前は半透明
-      const a=L(cx-d[0]*HID_H,cy-d[1]*HID_H),b2=L(cx+d[0]*HID_H,cy+d[1]*HID_H);const m=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,LR,mat,ghost?false:ol));m.position.z=.4;
-      if(ghost)return;const eye=add(textSprite('👁','#ffffff'));eye.position.set(0,0,DEP+1.2);eye.scale.set(1.6,.8,1);
-      return()=>{const s=!!p.st.seen;g.visible=s||sees(p);mat.transparent=!s;mat.opacity=s?1:.45;eye.visible=!s}},
+    check:(c,part)=>part?'':hidErr(c),
+    path:{ink:()=>HID_INK,min:HID_MIN,start:'なぞって線を引いてください',short:'かくれ線は、なぞって引きます',full:n=>`かくれ線の長さはここまで(${n}px)`},
+    ready:p=>p.st.pts.length>1,
+    rnd:(R,x,y)=>({pts:strokeOf([[x,y],clampPt(x+Math.floor(R()*161)-80,y+Math.floor(R()*121)-20)].map(q=>[Math.round(q[0]),Math.round(q[1])]),HID_INK)}),
+    intent:c=>({pts:c.p.slice(0,200).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[0,0])}),
+    view({ol,g,p,add,mat,ghost,cx,cy}){ // 線と同じ丸い棒をつないだもの。見えるのは置いた人だけ(当たったら全員)。見つかる前は半透明
+      const P=p.st.pts;for(let i=1;i<P.length;i++){const m=add(localCap(P[i-1][0]-cx,P[i-1][1]-cy,P[i][0]-cx,P[i][1]-cy,LR,mat,ghost?false:ol));m.position.z=.4}
+      if(ghost)return;
+      return()=>{const s=!!p.st.seen;g.visible=s||sees(p);mat.transparent=!s;mat.opacity=s?1:.45}},
     fx:{reveal(e){floaty(e.x,e.y-14,'見つけた!','#ffffff');boom(e.x,e.y);SFX.play('hit',{x:e.x,v:400})}},
-    hint:'かくれ線:相手には見えない線(玉が当たるとばれる)',
-    icon:(c,st)=>`<path d="M6 30 L34 10" stroke="${c}" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 6" ${st}/><circle cx="20" cy="20" r="6" fill="#fff" stroke="#1d2550" stroke-width="2"/><circle cx="20" cy="20" r="2.5" fill="#1d2550"/>`},
+    icon:(c,st)=>`<path d="M5 30 C12 8 22 34 35 10" stroke="${c}" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="3 6" ${st}/><circle cx="20" cy="20" r="6" fill="#fff" stroke="#1d2550" stroke-width="2"/><circle cx="20" cy="20" r="2.5" fill="#1d2550"/>`,
+    cpu:{
+      cand(C,x,y,Rn){const ctl=[[x,y],[x+(Rn()-.5)*200,y+(Rn()-.3)*120]];return{ex:{pts:hidPts(ctl)},ctl}},   // よく通る場所から短く引く
+      mut(C,c,Rn,j,r){const ctl=c[5].map(q=>q.slice());if(r<.5){const dx=j(),dy=j();for(const q of ctl){q[0]+=dx;q[1]+=dy}}else{const q=ctl[1];q[0]+=j()*2;q[1]+=j()*2}
+        const z=clampPt(ctl[0][0],ctl[0][1]);ctl[0]=[Math.round(z[0]),Math.round(z[1])];return['hidden',0,ctl[0][0],ctl[0][1],{pts:hidPts(ctl)},ctl]}}},
 
   /* 磁石:半径 MAG_R の中で、2点以上の玉は引き寄せ、1点の玉ははじく(中心に近いほど強い)。本体には当たる */
   magnet:{name:'磁石',
@@ -274,12 +297,12 @@ const GIM={
     hint:'ピニャータ:壊れると玉とコインが飛び出す',
     icon:(c,st)=>`<path d="M20 4 L24 15 L36 15 L26 22 L30 34 L20 27 L10 34 L14 22 L4 15 L16 15 Z" fill="${c}" ${st}/><circle cx="20" cy="20" r="4" fill="#ffd23f"/>`},
 
-  /* 鬼の首:横顔の石像。向いている方へ、ONI_T ティックごとに ONI_ON ティックのあいだ火を吹く。火(長さ ONI_L、半幅 ONI_W)に入った玉は消える。
+  /* 鬼の首:横顔の石像。向いている方へ、ONI_T ティックごとに ONI_ON ティックのあいだ火を吹く。火(長さ ONI_L、半幅 ONI_W)に入った玉は消え、線とギミックは焼けて耐久が減る。
      火の時刻は盤面のティック数 w.tick で決まる(全員同じ)。本体には当たる */
   oni:{name:'鬼の首',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,ONI_B+3]],
     shapes:p=>[C(p.x,p.y,ONI_B,{pid:p.id})],
-    tick(w,p){if(w.tick%ONI_T===ONI_T-ONI_ON)w.ev.push({t:'oniFire',x:p.x,y:p.y})},
+    tick(w,p){if(w.tick%ONI_T===ONI_T-ONI_ON)w.ev.push({t:'oniFire',x:p.x,y:p.y});if(oniOn(w.tick))oniBurn(w,p)},
     pass(w,b,p){if(!oniOn(w.tick))return false;const d=dirOf(p.a);if(!inBand(b,p,d,ONI_L,ONI_W))return false;b.dead='fire';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'fire',bid:b.id});return true},
     view({ol,p,add,mat,ghost,base,rz}){ // 石の頭(角・目・口)と、吹く火
       const piv=add(new THREE.Group());piv.rotation.z=rz;const stone=ghost?mat:toon('#9aa0b5');

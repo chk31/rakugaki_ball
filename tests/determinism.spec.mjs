@@ -616,7 +616,7 @@ test('ギミック追加2:磁石・低重力・ピニャータ・鬼の首・一
     const ow = (y, vy) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'oneway', 0, 270, 400, 0)); const b = L.addBall(w, 270, y, 0, vy); const g1 = L.RS.g; L.RS.g = 0; run(w, 20); L.RS.g = g1; return Math.round(b.y); };
     out.ow = [ow(370, 300) > 400, ow(430, -300) > 400];
     // かくれ線:重なりの判定に入らない。玉が当たると見えるようになる(st.seen)
-    { const w = L.newWorld(2); const h = L.makePiece(w, 'hidden', 0, 270, 400, 0); w.pieces.push(h);
+    { const w = L.newWorld(2); const h = L.makePiece(w, 'hidden', 0, 220, 400, 0, { pts: L.strokeOf([[220, 400], [270, 410], [320, 400]]) }); w.pieces.push(h);
       const over = L.validate(w, L.makePiece(w, 'bumper', 0, 270, 400, 1)); const b = L.addBall(w, 270, 360, 0, 200); const ev = run(w, 20);
       out.hid = [over, h.st.seen, ev.some((e) => e.t === 'reveal'), b.vy < 0 || b.y < 400]; }
     return out;
@@ -651,7 +651,7 @@ test('かくれ線:試合中は置いた人にしか見えず、玉が当たる�
   const r = await page.evaluate(async () => {
     const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false;
     L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, cpuN: 1, simG: false });   // 席0が人、席1が CPU
-    const w = L.world, mine = L.makePiece(w, 'hidden', 0, 150, 300, 0), cpus = L.makePiece(w, 'hidden', 0, 400, 300, 1); w.pieces.push(mine, cpus); L.changed();
+    const w = L.world, mine = L.makePiece(w, 'hidden', 0, 120, 300, 0, { pts: L.strokeOf([[120, 300], [180, 300]]) }), cpus = L.makePiece(w, 'hidden', 0, 370, 300, 1, { pts: L.strokeOf([[370, 300], [430, 330]]) }); w.pieces.push(mine, cpus); L.changed();
     await new Promise((f) => setTimeout(f, 200));
     const seen0 = [L.sees(mine), L.sees(cpus)];
     const over = L.validate(w, L.makePiece(w, 'bumper', 0, 400, 300, 0));   // 相手のかくれ線に重ねても置ける
@@ -661,4 +661,28 @@ test('かくれ線:試合中は置いた人にしか見えず、玉が当たる�
   });
   expect(r.seen0).toEqual([true, false]);
   expect(r.over).toBe('');
+});
+
+test('かくれ線はなぞって引く(長さの上限あり)・鬼の首の火は線とギミックも焼く・ブラックホールに長くいる玉は吸い込まれる', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, out = {};
+    // かくれ線:曲がった線も引ける。長すぎる・短すぎるのは置けない
+    { const w = L.newWorld(2); const mk = (pts) => L.makePiece(w, 'hidden', 0, pts[0][0], pts[0][1], 0, { pts: L.strokeOf(pts) });
+      out.hid = [L.validate(w, mk([[100, 300], [160, 340], [220, 300]])), L.validate(w, mk([[60, 300], [480, 300]])) !== '', L.validate(w, mk([[100, 300], [110, 300]])) !== ''];
+      const p = mk([[100, 300], [160, 340], [220, 300]]); out.hidShapes = L.GIM.hidden.shapes(p).length > 5; }
+    // 鬼の首(右向き)が火を吹いている間、火の中の線とバンパーの耐久が減る。火の外は減らない
+    { const w = L.newWorld(2); w.tick = 100; const oni = L.makePiece(w, 'oni', 0, 150, 400, 0), bp = L.makePiece(w, 'bumper', 0, 250, 400, 1), far = L.makePiece(w, 'bumper', 0, 250, 550, 1), ln = L.makeLine(w, L.strokeOf([[230, 380], [230, 420]]), 1);
+      w.pieces.push(oni, bp, far, ln); for (let k = 0; k < 30; k++) L.tick(w);
+      out.oni = [bp.hp < 100, far.hp, ln.hp.some((v) => v < 100)]; }
+    // ブラックホール:中心に届かなくても、引力圏に1秒以上いれば吸い込む。回数を使い切った玉は引き寄せない
+    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'hole', 0, 270, 400, 0)); const g0 = L.RS.g; L.RS.g = 0;
+      const b = L.addBall(w, 330, 400, 0, 0); b.bht = 0; let got = false; for (let k = 0; k < 90 && !got; k++) { L.tick(w); got = w.ev.some((e) => e.t === 'hole'); w.ev.length = 0; }
+      const c = L.addBall(w, 330, 400, 0, 0); c.bh = 3; for (let k = 0; k < 20; k++) { L.tick(w); w.ev.length = 0; }
+      L.RS.g = g0; out.hole = [got, Math.round(c.x)]; }
+    return out;
+  });
+  expect(r.hid).toEqual(['', true, true]);
+  expect(r.hidShapes).toBe(true);
+  expect(r.oni).toEqual([true, 100, true]);
+  expect(r.hole).toEqual([true, 330]);
 });
