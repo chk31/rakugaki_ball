@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.9.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.10.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -67,6 +67,9 @@ function fpOf(p){
 }
 const capHit=(a,b)=>!(Math.min(a[0],a[2])-a[4]>Math.max(b[0],b[2])+b[4]||Math.max(a[0],a[2])+a[4]<Math.min(b[0],b[2])-b[4]||Math.min(a[1],a[3])-a[4]>Math.max(b[1],b[3])+b[4]||Math.max(a[1],a[3])+a[4]<Math.min(b[1],b[3])-b[4])&&segSeg(a[0],a[1],a[2],a[3],b[0],b[1],b[2],b[3])<a[4]+b[4];
 function overlaps(p,q){const a=fpOf(p),b=fpOf(q);for(const x of a)for(const y of b)if(capHit(x,y))return true;return false}
+const isHid=p=>!isLine(p)&&!!(GIM[p.kind]&&GIM[p.kind].hidden);
+const blocks=(p,q)=>!isHid(p)&&!isHid(q)&&overlaps(p,q);   // 置く邪魔になるか(かくれ線は場所を明かさないよう、重なっても邪魔にしない)
+const playKinds=w=>w.kinds||GIM_PLAY;   // 試合で置けるギミック(基本セットのみなら GIM_BASIC)
 
 function gimShapes(p){const g=GIM[p.kind];return g&&g.shapes?g.shapes(p):[]}   // ゲート・トンネルは当たり判定なし(通過で反応する)
 /* 線の当たり判定:区切りごとの丸い棒。つなぎ目も丸いので玉は引っかからずに転がる */
@@ -79,7 +82,7 @@ const gOwn=(w,s)=>w.go?w.go[s]:(s+w.shift)%w.N,gSlot=(w,seat)=>{for(let s=0;s<w.
 const validPerm=(o,N)=>Array.isArray(o)&&o.length===N&&[...o].sort((a,b)=>a-b).every((v,i)=>v===i)?o.map(v=>v|0):null;
 function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:[0,0,0,0],ev:[],done:[],tick:0,shot:0,seed:12345,cs:null}}
 const copyPiece=p=>isLine(p)?{...p,pts:p.pts.map(q=>[q[0],q[1]]),hp:p.hp.slice()}:{...p,st:{...p.st}};   // トンネルの通り道 st.pts は置いたあと変わらないので共有してよい
-function cloneWorld(w){return{N:w.N,shift:w.shift,go:w.go,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:0,shot:0,seed:w.seed,cs:null}}
+function cloneWorld(w){return{N:w.N,shift:w.shift,go:w.go,kinds:w.kinds,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
 function addBall(w,x,y,vx,vy){const b={id:w.nextId++,x,y,vx,vy,age:0,boom:0,hs:0,hx:new Float64Array(241),hy:new Float64Array(241),pt:[],ct:[],got:[],bg:[],val:1,held:0,proj:0,tun:null,tn:0,nc:0,brk:0,dead:null};w.balls.push(b);return b}
@@ -146,6 +149,7 @@ function substep(w,shapes){
     if(b.y<BR){b.y=BR;if(b.vy<0)b.vy=-b.vy*RS.eWall}
     b.pt=b.ct;
     triggers(w,b);
+    if(b.dead)continue;   // 通過で消えた玉(鬼の首の火)
     if(b.y>GOALY&&SG()>0&&(b.x<goalX(w.N,0)||b.x>goalX(w.N,w.N))){if((b.rf|0)<RF_MAX)refire(w,b);else{b.dead='side';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'side'})}continue}
     if(b.y>GOALY){let i=Math.floor((b.x-goalX(w.N,0))/goalW(w.N));i=i<0?0:i>=w.N?w.N-1:i;const own=gOwn(w,i);w.tally[own]+=b.val;w.ev.push({t:'goal',p:own,v:b.val,x:b.x,y:GOALY,bid:b.id});b.dead='goal';b.res='g'+own}
   }
@@ -193,7 +197,7 @@ function tick(w){
   let ch=false;
   for(const p of w.pieces){
     if(isLine(p)){for(let i=0;i<p.hp.length;i++){const v=p.hp[i];if(v<=0&&v>-999){p.hp[i]=-999;ch=true;const a=p.pts[i],c=p.pts[i+1];w.ev.push({t:'break',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2,p:p.owner,ln:1})}}} /* 線は区切りごとに欠けていく */
-    else if(p.hp<=0)w.ev.push({t:'break',x:p.x,y:p.y,p:p.owner,big:1});
+    else if(p.hp<=0){w.ev.push({t:'break',x:p.x,y:p.y,p:p.owner,big:1});const g=GIM[p.kind];if(g&&g.broke)g.broke(w,p)}   /* ピニャータは中身を出す */
   }
   const n0=w.pieces.length;w.pieces=w.pieces.filter(p=>isLine(p)?p.hp.some(v=>v>0):p.hp>0);
   if(ch||w.pieces.length!==n0){w.cs=null;for(const b of w.balls)if(b.held&&!pById(w,b.held))b.held=0}
@@ -209,7 +213,7 @@ function validate(w,c,part){
   const fp=fpOf(c);
   if(isLine(c)){if(c.pts.length<2)return'線が短すぎます';for(let i=1;i<c.pts.length;i++){const a=c.pts[i-1],b=c.pts[i],dx=b[0]-a[0],dy=b[1]-a[1];if(dx*dx+dy*dy>(SEGL+2)*(SEGL+2))return'線の形式が正しくありません'}}
   for(const k of fp)for(const[x,y]of[[k[0],k[1]],[k[2],k[3]]])if(y-k[4]<GY0-.01||y+k[4]>GYB+.01||x-k[4]<xL(y)-.01||x+k[4]>xR(y)+.01)return'盤面の外にはみ出します';
-  for(const p of w.pieces){if(isLine(c)&&isLine(p))continue;if(overlaps(c,p))return isLine(c)||isLine(p)?'線とギミックは重ねられません':'他のギミックと重なっています'}   /* 線どうしは重ねてよい */
+  for(const p of w.pieces){if(isLine(c)&&isLine(p))continue;if(blocks(c,p))return isLine(c)||isLine(p)?'線とギミックは重ねられません':'他のギミックと重なっています'}   /* 線どうしは重ねてよい */
   {const g=GIM[c.kind];if(g&&g.check){const e=g.check(c,part);if(e)return e}}
   if(goalBlock&&!part){const bad=reach(w,c);if(bad.length)return`${bad.join('・')}のゴールが塞がります`}
   return'';
@@ -249,7 +253,7 @@ function decode(str){str=str.trim();if(!str.startsWith('R1.'))throw new Error('R
 
 /* ---------------- app state ---------------- */
 let world=newWorld(2);
-const ui={simG:true,coins:true,cpuN:0,cpuLv:1,cpuTy:0,ord:[0,1],ordRnd:true,lOrd:[],lOrdRnd:true,gord:[0,1],gordRnd:false,lGord:[],lGordRnd:false,balls:[15,30],tool:'pen',ang:0,canV:90,offTimer:true,owner:0,mode:'timing',sweepT:3,swStep:0,swDir:1,swAcc:0,pos:16,dir:1,guide:'none',speed:.5,restore:false,hover:null,touchPrev:null,ghosts:[],ver:0,bulk:null,bulkRunning:false,rndN:12,tab:'t',rdN:10,rdGap:18,winTab:'match',drag:null,stroke:null,draft:[],view:(()=>{try{return localStorage.getItem('tamatori-rakugaki-view')==='flat'?'flat':'persp'}catch(e){return'persp'}})()};
+const ui={simG:true,coins:true,basic:false,cpuN:0,cpuLv:1,cpuTy:0,ord:[0,1],ordRnd:true,lOrd:[],lOrdRnd:true,gord:[0,1],gordRnd:false,lGord:[],lGordRnd:false,balls:[15,30],tool:'pen',ang:0,canV:90,offTimer:true,owner:0,mode:'timing',sweepT:3,swStep:0,swDir:1,swAcc:0,pos:16,dir:1,guide:'none',speed:.5,restore:false,hover:null,touchPrev:null,ghosts:[],ver:0,bulk:null,bulkRunning:false,rndN:12,tab:'t',rdN:10,rdGap:18,winTab:'match',drag:null,stroke:null,draft:[],view:(()=>{try{return localStorage.getItem('tamatori-rakugaki-view')==='flat'?'flat':'persp'}catch(e){return'persp'}})()};
 let undoS=[],redoS=[],live=null,vcache={key:'',msg:''};
 /* 試合の流れ:what は置くもの(t=線/g=ギミック)、rounds は1人が引く回数(1回引くごとに次の人へ) */
 const FLOW=[{k:'place',what:'t',rounds:1},{k:'place',what:'g',rounds:1,sim:1},{k:'drop',n:15},{k:'place',what:'g',rounds:1,sim:1},{k:'place',what:'t',rounds:2},{k:'drop',n:30}];
@@ -335,7 +339,7 @@ function buildPiece(p,ghost){
   const mat=ghost?base:fresh(ownCol(p.owner)),add=m=>{g.add(m);return m},L=(x,y)=>[(x-cx)/10,-(y-cy)/10],d=dirOf(p.a),rz=-A120(p.a)*PI/60;
   // 占める場所を薄い台座で示す(ここには線もほかのギミックも置けない)
   for(const k of fpOf(p)){const t=add(localCap(k[0]-cx,k[1]-cy,k[2]-cx,k[3]-cy,k[4],ghost?base:toon('#f4e3b5'),false));t.scale.z=.06;t.receiveShadow=true;t.castShadow=false}
-  const gv=GIM[p.kind]&&GIM[p.kind].view,upd=(gv&&gv({p,add,mat,ghost,base,ol,L,d,rz,cx,cy}))||(()=>{});
+  const gv=GIM[p.kind]&&GIM[p.kind].view,upd=(gv&&gv({g,p,add,mat,ghost,base,ol,L,d,rz,cx,cy}))||(()=>{});
   return{g,upd:()=>{upd();if(!ghost&&mat.userData.hp!==p.hp){mat.userData.hp=p.hp;mat.color.copy(hpColor(p.owner,p.hp,100))}}};
 }
 
@@ -388,6 +392,10 @@ let previewObj=null,previewKey='';const fx=[];
 function thickLine(pts,color,op){const grp=new THREE.Group();if(!pts||pts.length<2)return grp;const path=new THREE.CurvePath();const v=pts.map(q=>new THREE.Vector3(X(q[0]),Y(q[1]),DEP+.9));for(let i=1;i<v.length;i++)path.add(new THREE.LineCurve3(v[i-1],v[i]));grp.add(new THREE.Mesh(new THREE.TubeGeometry(path,Math.min(600,v.length*2),.18,5,false),new THREE.MeshBasicMaterial({color,transparent:op<1,opacity:op})));return grp}
 const dropObj=o=>{scene.remove(o.g);if(o.g.userData.geo)o.g.userData.geo.dispose()};   // 線の形は1本ごとに作るので捨てる
 function clearPieceObjs(){for(const[,o]of pieceObjs)dropObj(o);pieceObjs.clear()}
+/* かくれ線が見えるか:ラボと試合の後は全員。オンラインは置いた人だけ。1台の対戦は人が1人ならその人、複数なら置く手番のその人だけ */
+function sees(p){if(!match||match.done)return true;if(match.net)return p.owner===match.me;
+  const hs=[];for(let i=0;i<world.N;i++)if(!isCpu(i))hs.push(i);if(hs.length===1)return p.owner===hs[0];
+  const f=FLOW[match.ph];return!!f&&f.k==='place'&&!isCpu(curPlayer())&&p.owner===curPlayer()}
 function syncPieces(){
   const ids=new Set(world.pieces.map(p=>p.id));
   for(const[id,o]of pieceObjs)if(!ids.has(id)){dropObj(o);pieceObjs.delete(id)}
@@ -500,7 +508,8 @@ function consumeEvents(show){
 function curAim(){return ui.mode==='timing'?[ui.swStep,ui.swDir]:[ui.pos,ui.dir]}
 function guideFor(step,dir){
   const key=step+'|'+dir+'|'+ui.guide;if(gcache.has(key))return gcache.get(key);
-  const w=cloneWorld(world);const b=fire(w,step,dir);const paths=new Map([[b.id,[[b.x,b.y]]]]);let n=0,first=null;
+  const w=cloneWorld(world);w.pieces=w.pieces.filter(p=>!isHid(p)||p.st.seen||sees(p));const b=fire(w,step,dir);   // 見えないかくれ線は予測にも出さない
+const paths=new Map([[b.id,[[b.x,b.y]]]]);let n=0,first=null;
   while(inPlay(w)&&n<RS.life+400){tick(w);n++;
     for(const e of w.ev)if(e.t==='refire'&&paths.has(e.bid)){const a=paths.get(e.bid);a.push([e.x,e.y]);paths.set(e.bid+':'+paths.size,a);paths.set(e.bid,[])}
     for(const q of w.balls){if(!paths.has(q.id))paths.set(q.id,[]);paths.get(q.id).push([q.x,q.y])}
@@ -624,9 +633,9 @@ function placeCoins(w,seed,n){for(let i=0,k=0;i<n&&k<n*40;k++){const x=80+Math.f
   const p=makePiece(w,'coin',0,x,y,-1);if(validate(w,p)){w.nextId--;continue}w.pieces.push(p);i++}}
 function startMatch(N,cfg){
   if(live)return;
-  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?COIN_N:0,cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
+  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?COIN_N:0,basic:ui.basic,cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
   if(cfg.rs)Object.assign(RS,cfg.rs);if(cfg.gb!=null)goalBlock=!!cfg.gb;
-  world=newWorld(cfg.N);world.seed=cfg.wseed;
+  world=newWorld(cfg.N);world.seed=cfg.wseed;if(cfg.basic)world.kinds=GIM_BASIC;
   // オンラインの席(色と順番)は入った順ではなく、ホストが配る種 ord から並べ替える。seat[ネットの番号]=席。再戦のたびに引き直す
   const seat=[...Array(cfg.N).keys()];if(cfg.net&&cfg.ord!=null)for(let i=cfg.N-1;i>0;i--){const j=Math.floor(rng(cfg.ord,5,i,0)*(i+1));const t=seat[i];seat[i]=seat[j];seat[j]=t}
   const names=cfg.names?(()=>{const a=[];cfg.names.forEach((n,i)=>{a[seat[i]]=n});return a})():null;
@@ -652,7 +661,7 @@ function enterPhase(ph){
 }
 function beginTurn(){
   const f=FLOW[match.ph];ui.owner=simPh()&&match.net?match.me:curPlayer();ui.tab=f.what;cancelPend();clearDraft();ui.touchPrev=null;
-  if(f.what==='t')ui.tool='pen';else if(!GIM[ui.tool])ui.tool=GIM_KEYS[0];previewKey='';
+  if(f.what==='t')ui.tool='pen';else if(!playKinds(world).includes(ui.tool))ui.tool=playKinds(world)[0];previewKey='';
   match.tStart=performance.now();match.tickS=-1;turnFx();
 }
 function afterPlan(by){
@@ -666,7 +675,7 @@ function afterPlan(by){
 function resolvePlans(){
   const N=world.N,ps=[],clash=[],ng=[],put=[];
   for(let i=0;i<N;i++){const a=match.plans[i];if(!a)continue;ps.push({i,a,p:makePiece({nextId:-1},a[0],a[1],a[2],a[3],i,a[4])})}
-  const bad=new Set();for(let x=0;x<ps.length;x++)for(let y=x+1;y<ps.length;y++)if(overlaps(ps[x].p,ps[y].p)){bad.add(x);bad.add(y)}
+  const bad=new Set();for(let x=0;x<ps.length;x++)for(let y=x+1;y<ps.length;y++)if(blocks(ps[x].p,ps[y].p)){bad.add(x);bad.add(y)}
   ps.forEach((q,k)=>{
     if(bad.has(k)){clash.push(q);return}
     const p=makePiece(world,q.a[0],q.a[1],q.a[2],q.a[3],q.i,q.a[4]);
@@ -699,10 +708,10 @@ function applyAct(a){
       if(ink>RS.ink+.5)return;
       let x=0;for(const pts of ls){const p=makeLine(world,pts,a.by);world.pieces.push(p);x=pts[0][0]}
       if(a.by===ui.owner)clearDraft();SFX.play('place',{x});changed();afterPlace()}
-    else{const[kind,ang,x,y,ex]=a.p;if(!GIM[kind]||GIM[kind].stage)return;
+    else{const[kind,ang,x,y,ex]=a.p;if(!GIM[kind]||GIM[kind].stage||!playKinds(world).includes(kind))return;
       const p=makePiece(world,kind,ang|0,x,y,a.by,ex);if(validate(world,p)||!gReady(p)){world.nextId--;return}
       if(simPh()){world.nextId--;match.plans[a.by]=[kind,p.a,p.x,p.y,{...p.st}];afterPlan(a.by);refreshUI();return}
-      world.pieces.push(p);if(a.by===ui.owner){ui.pend=null;setHint('');ui.touchPrev=null}SFX.play('place',{x:p.x});changed();afterPlace()}}
+      world.pieces.push(p);if(a.by===ui.owner){ui.pend=null;setHint('');ui.touchPrev=null}SFX.play('place',{x:isHid(p)?W/2:p.x});changed();afterPlace()}}
   else if(a.k==='pass'){if(simPh()){match.plans[a.by]=null;afterPlan(a.by)}else{if(a.by===ui.owner)clearDraft();afterPlace()}}
   else if(a.k==='drop'){if(f.k!=='drop'||match.dropping||a.ph!==match.ph||(match.net&&!a.host))return;startDrop()}
   refreshUI();
@@ -808,7 +817,7 @@ function cpuStrokes(c){const out=[];let left=RS.ink;
   return out}
 /* ギミックの候補 [種類,向き,x,y,ex](行動の p と同じ形)。タイプによっては相手の通り道(道の線の少し上)に置いて流れを壊す */
 function cpuGimCand(C){
-  const{Rn,hot,ohot,roads,gx,w,ty}=C,gk=GIM_PLAY,kind=gk[Math.floor(Rn()*gk.length)];let h;
+  const{Rn,hot,ohot,roads,gx,w,ty}=C,gk=playKinds(w),kind=gk[Math.floor(Rn()*gk.length)];let h;
   if(Rn()<ty.G&&(ohot.length||roads.length)){if(roads.length&&(!ohot.length||Rn()<.5)){const r=roads[Math.floor(Rn()*Rn()*roads.length)],q=r.p.pts[r.i];h=[q[0],q[1]-BR-14]}else h=ohot[Math.floor(Rn()*Rn()*ohot.length)]}
   else h=hot.length?hot[Math.floor(Rn()*Rn()*hot.length)]:[W/2,300];
   const x=Math.round(h[0]+Math.floor(Rn()*31)-15),y=Math.round(h[1]+Math.floor(Rn()*31)-15),a=5*Math.floor(Rn()*24);let ex=null;
@@ -923,7 +932,7 @@ function cpuStep(t){
 /* CPU どうしの試合を画面なしで最後まで進め、得点を返す(強さの比べ合い用。本番の試合と同じ流れ・同じ落とし方・同じ先読み)
    lvs[席]=強さ。opt:{tys:[席]=タイプ, ord:置く順(席の並び), go:ゴールの並び(左から席), pre:false で先読みなし, balls, gap} */
 function cpuDuel(seed,lvs,opt){
-  opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);{const g=validPerm(opt.go,N);if(g&&g.some((v,i)=>v!==i))w.go=g}placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||[15,30],tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
+  opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);{const g=validPerm(opt.go,N);if(g&&g.some((v,i)=>v!==i))w.go=g}if(opt.basic)w.kinds=GIM_BASIC;placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||[15,30],tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
   const ord0=Array.isArray(opt.ord)&&opt.ord.length===N?opt.ord.slice():[...Array(N).keys()].map(i=>(b+i)%N),ordOf=ph=>ph>DROP1?ord0.slice().reverse():ord0.slice();
   const ballsOf=(k,i)=>balls[k]||FLOW[i].n,pre={};
   const prep=ph=>{if(!usePre)return;const P=cpuPrePh(ph);if(P<0)return;const ord=ordOf(P),n=ord.length*FLOW[P].rounds,nd=nextDrop(P,ballsOf);
@@ -934,7 +943,7 @@ function cpuDuel(seed,lvs,opt){
       let t=0,k=0;while((k<q.length||inPlay(w))&&t<60000){while(k<q.length&&q[k].t<=t){fire(w,q[k].s,q[k].d);k++}tick(w);t++;w.ev.length=0;w.done.length=0}continue}
     const ord=ordOf(ph);
     if(f.sim){const ps=[];ord.forEach((s,turn)=>{const a=think(ph,turn,s,true);if(a)ps.push({s,a,p:makePiece({nextId:-1},a[0],a[1],a[2],a[3],s,a[4])})});
-      const bad=new Set();for(let x=0;x<ps.length;x++)for(let y=x+1;y<ps.length;y++)if(overlaps(ps[x].p,ps[y].p)){bad.add(x);bad.add(y)}
+      const bad=new Set();for(let x=0;x<ps.length;x++)for(let y=x+1;y<ps.length;y++)if(blocks(ps[x].p,ps[y].p)){bad.add(x);bad.add(y)}
       ps.sort((x,y)=>x.s-y.s).forEach((q,i)=>{if(bad.has(i))return;const p=makePiece(w,q.a[0],q.a[1],q.a[2],q.a[3],q.s,q.a[4]);if(validate(w,p))w.nextId--;else w.pieces.push(p)});continue}
     for(let turn=0;turn<ord.length*f.rounds;turn++){const s=ord[turn%ord.length],a=think(ph,turn,s,false);if(!a)continue;
       if(f.what==='t')for(const pts of a[1])w.pieces.push(makeLine(w,pts,s));else w.pieces.push(makePiece(w,a[0],a[1],a[2],a[3],s,a[4]))}
@@ -1023,7 +1032,7 @@ function winFx(){
 function refreshUI(){
   const tb=t=>`<button class="tool${t===ui.tool?' on':''}${GIM[t]?' g':''}" data-t="${t}">${icon(t)}${t==='erase'?'消す':t==='pen'?'ペン':GIM[t].name}</button>`;
   const mt=!!match,pen=penPh()&&myTurn(),gimT=placePh()&&!penPh()&&myTurn();
-  $('tools').innerHTML=(ui.tab==='g'?(match?GIM_PLAY:GIM_KEYS):['pen']).map(tb).join('')+(match?'':tb('erase'));
+  $('tools').innerHTML=(ui.tab==='g'?(match?playKinds(world):GIM_KEYS):['pen']).map(tb).join('')+(match?'':tb('erase'));
   // 試合では、選ぶ物があるとき(自分のギミックの手番)だけ道具の列を出す。ペン・ギミックの切り替えと色はラボだけ
   // 試合では、道具の帯は自分のギミックの手番だけ出す(ペンの手番・ほかの人の番・落とす段階は、上の帯と最下部の進みの帯で足りる)
   $('palette').hidden=mt&&!gimT;$('tabSeg').hidden=$('owners').hidden=mt;syncMInfo();
@@ -1143,7 +1152,7 @@ function goHome(){
   if(match)exitMatch();if(lobby){window.NET.leave();lobby=null}showHome('top');
 }
 function again(){if(!match)return;if(!match.net)return startMatch(world.N);if(window.NET.isHost)netStart()}
-function netStart(){window.NET.start({coins:ui.coins?COIN_N:0,po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,simG:ui.simG,rs:Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]]))})}
+function netStart(){window.NET.start({coins:ui.coins?COIN_N:0,basic:ui.basic,po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,simG:ui.simG,rs:Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]]))})}
 function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=window.NET.code;$('lCount').textContent=`${L.names.length}人 / 最大4人`;
   $('lList').innerHTML=L.names.map((n,i)=>`<li><b class="dot" style="--c:#c9cfe6"></b><span>${esc(n)}</span>${i===0?'<em>ホスト</em>':''}${i===L.me?'<em class="me">あなた</em>':''}</li>`).join('');
   $('lStart').hidden=!L.host;$('lBalls').hidden=!L.host;$('lStart').disabled=L.names.length<2;$('lMsg').textContent=(L.host?(L.names.length<2?'2人以上集まると開始できます':'そろったら「開始する」'):'ホストの開始を待っています…')+(L.host&&!ui.lOrdRnd?'(色は開始時にランダムで決まります)':'(色と順番は開始時にランダムで決まります)');
@@ -1193,6 +1202,7 @@ syncCpuSel();
   for(const id of['hB1','hB2','lB1','lB2']){const el=$(id);el.innerHTML=opts;el.onchange=()=>{const k=id.endsWith('1')?0:1;ui.balls[k]=+el.value;syncBallSel()}}}
 for(const id of['hSimG','lSimG'])$(id).onchange=e=>{ui.simG=e.target.checked;$('hSimG').checked=$('lSimG').checked=ui.simG};
 for(const id of['hCoin','lCoin'])$(id).onchange=e=>{ui.coins=e.target.checked;$('hCoin').checked=$('lCoin').checked=ui.coins};
+for(const id of['hBasic','lBasic'])$(id).onchange=e=>{ui.basic=e.target.checked;$('hBasic').checked=$('lBasic').checked=ui.basic};
 function syncBallSel(){$('hB1').value=$('lB1').value=ui.balls[0];$('hB2').value=$('lB2').value=ui.balls[1]}
 syncBallSel();
 $('verT').textContent=$('verM').textContent=`v${VERSION}`+(BUILD!=='dev'?` (${BUILD})`:'');
@@ -1209,7 +1219,7 @@ $('lLeave').onclick=()=>{window.NET.leave();lobby=null;showHome('on');$('hMsg').
 const ray=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,0,1),-1.2),tmpV=new THREE.Vector3();
 function toBoard(e){const r=renderer.domElement.getBoundingClientRect();ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);if(!ray.ray.intersectPlane(plane,tmpV))return null;return{x:tmpV.x*10+270,y:420-tmpV.y*10}}
 // 指した所にある線・ギミック(消す・耐久の表示用)。線は区切りの番号も返す
-function pieceAt(q){let best=null,bd=6;for(const p of world.pieces){if(isLine(p)){for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],b=p.pts[i+1],d=ptSeg(q.x,q.y,a[0],a[1],b[0],b[1])-LR;if(d<bd){bd=d;best={p,i}}}}else for(const k of fpOf(p)){const d=ptSeg(q.x,q.y,k[0],k[1],k[2],k[3])-k[4];if(d<bd){bd=d;best={p,i:null}}}}return best}
+function pieceAt(q){let best=null,bd=6;for(const p of world.pieces){if(isHid(p)&&!p.st.seen&&!sees(p))continue;if(isLine(p)){for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],b=p.pts[i+1],d=ptSeg(q.x,q.y,a[0],a[1],b[0],b[1])-LR;if(d<bd){bd=d;best={p,i}}}}else for(const k of fpOf(p)){const d=ptSeg(q.x,q.y,k[0],k[1],k[2],k[3])-k[4];if(d<bd){bd=d;best={p,i:null}}}}return best}
 /* トンネルはインクの線のように一筆でなぞって引く:押した所が入口、離した所が出口。向き・形は自由で、長さ(tunInk)だけ決まっている。
    なぞっている道は ui.tdrag(線と同じ 12px ごとの点)、引き終えた道は ui.tpath。マウスは離すと置く。スマホは離したあと「ここに置く」で確定(なぞり直してもよい) */
 const tpKey=()=>ui.tpath&&ui.tpath.length?ui.tpath.length+':'+ui.tpath[ui.tpath.length-1].join('/'):'';
@@ -1432,5 +1442,5 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});

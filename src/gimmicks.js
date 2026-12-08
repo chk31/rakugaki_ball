@@ -12,6 +12,7 @@
      shapes(p)       当たり判定の形(C/S、{pid} を付ける)。なければ当たらない(通過で反応するものなど)
      grab(w,b,p,cx,cy) 形に触れた玉をつかむなら true(はね返さない)
      hit(w,b,p)      形に当たったとき(得点など)
+     broke(w,p)      壊れたとき(耐久が0以下になったティックの終わり、取り除く前)。玉やギミックを足してよい
      pass(w,b,p)     通過の判定。毎サブステップ、玉ごとに盤面の配置順で呼ぶ。true を返すとそれ以降のギミックは見ない
      tick(w,p)       毎ティックの始め(配置順)
      check(c,part)   置けない理由(なければ '')。part は形がまだそろっていない途中の確認
@@ -20,7 +21,7 @@
      rnd(R,x,y)      ランダム配置での ex(R を呼ぶ回数・順を変えると、同じ種でも盤面が変わる)
    操作・描画側のフック(自由に書いてよい。シミュレーションの状態は書き換えない)
      intent(c)       置く操作 c={k,a,ca,x,y,p} → ex
-     view(v)         3D の見た目。v={p,add,mat,ghost,base,ol,L,d,rz,cx,cy}(ol は輪郭線の指定。M(geo,mat,ol) に渡す)。毎フレームの更新関数を返す(なければ何もしない)
+     view(v)         3D の見た目。v={g,p,add,mat,ghost,base,ol,L,d,rz,cx,cy}(g はこのギミックの3Dのまとまり)(ol は輪郭線の指定。M(geo,mat,ol) に渡す)。毎フレームの更新関数を返す(なければ何もしない)
      aimView(obj,cd) 置く前に向きなどを見せる
      face(c,x0,x1) / faceKey() そのギミックを選んでいる間、盤面の絵に描き足す(置けない範囲など)と、描き直すきっかけの値
      icon(c,st)      道具ボタンの絵(SVG の中身)。c は持ち主の色
@@ -32,13 +33,21 @@
      cpu.mut(C,c,Rn,j)   直し方をまるごと決める(トンネル)
      cpu.tweak(n,Rn)     直し方の一つ(大砲の撃つ向き)
    その他
+     hidden          置いた人にしか見えない(見えるかどうかは view が sees(p) で決める)。重なりの判定に入らない
      stage           ステージギミック:プレイヤーは置けない(試合の始めに盤面が置く)。持ち主は -1(だれのものでもない)。ラボでは置ける
 */
 const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
-const FAN_R=13,FAN_L=160,FAN_W=28,FAN_A=2600;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500より強い)
+const FAN_R=13,FAN_L=260,FAN_W=44,FAN_A=4200;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500よりずっと強い)
 const SPLIT_V=160,SPLIT_MAX=120;                           // 分裂ゲート:左右に分ける速さ、盤面の玉の数の上限(これ以上は割れない)
-const BH_R=95,BH_A=3200,BH_DRAG=.985,BH_CORE=20,BH_FP=22,BH_MAX=3;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限
+const BH_R=110,BH_A=5600,BH_DRAG=.985,BH_CORE=20,BH_FP=22,BH_MAX=3;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限
 const COIN_R=12,COIN_V=15,COIN_N=3;                        // コイン:半径、玉に足す点、試合で最初に置く数
+const HID_H=40;                                            // かくれ線:長さの半分(80px)
+const MAG_B=12,MAG_R=120,MAG_A=2400;                       // 磁石:本体の半径、届く半径、強さ(中心で。離れるほど弱い)
+const LG_R=80,LG_K=.7,LG_FP=10;                            // 低重力エリア:円の半径、弱める割合(重力の7割を打ち消す)、占める半径(中心の印だけ)
+const PIN_R=20,PIN_HIT=9,PIN_B=8,PIN_V=380,PIN_C=3,PIN_CR=46;   // ピニャータ:半径、当たるたびに減る耐久(ふつうの1と合わせて10)、出る玉の数・速さ、出るコインの数・距離
+const ONI_B=18,ONI_T=150,ONI_ON=50,ONI_L=150,ONI_W=18;     // 鬼の首:頭の半径、火を吹く周期と長さ(ティック)、火の長さ・半幅
+const oniOn=t=>t%ONI_T>=ONI_T-ONI_ON;                      // 盤面のティック数 t のとき、火を吹いているか
+const OW_H=26,OW_T=4;                                      // 一方通行の柵:長さの半分、柵の太さ(半分)
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
 const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
 const hasExit=p=>p.st.pts.length>1;   // トンネルの道に出口があるか
@@ -155,7 +164,7 @@ const GIM={
       add(M(cylGeo(FAN_R/10,1.4),mat,ol));const piv=add(new THREE.Group());piv.position.z=1.9;piv.rotation.z=rz;
       const hub=new THREE.Group();hub.rotation.y=Math.PI/2;piv.add(hub);
       for(let i=0;i<3;i++){const bl=M(boxGeo(.35,1.1,.12),ghost?mat:white,ol);bl.position.set(0,.55,0);const arm=new THREE.Group();arm.rotation.z=i*Math.PI*2/3;arm.add(bl);hub.add(arm)}
-      const zone=new THREE.Mesh(new THREE.PlaneGeometry(FAN_L/10,FAN_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#bfe9ff',transparent:true,opacity:.28,depthWrite:false}));zone.position.set(FAN_L/20,0,.08);piv.add(zone);
+      const zone=new THREE.Mesh(new THREE.PlaneGeometry(FAN_L/10,FAN_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#bfe9ff',transparent:true,opacity:.28,depthWrite:false}));zone.position.set(FAN_L/20,0,.08);zone.renderOrder=2;piv.add(zone);
       const st=[];for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.18),ghost?base:new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.8,depthWrite:false}));m.position.set(0,(i-1.5)*1.2,.1);piv.add(m);st.push(m)}
       return()=>{const t=performance.now()/1000;hub.rotation.x=t*14;st.forEach((m,i)=>{const u=((t*1.2+i*.37)%1);m.position.x=1.2+u*(FAN_L/10-1.6);if(!ghost)m.material.opacity=.8*(1-u)})}},
     icon:(c,st)=>`<circle cx="12" cy="20" r="8" fill="${c}" ${st}/><path d="M12 13 L14 20 L12 27 L10 20 Z" fill="#fff" ${st}/><path d="M22 14 H35 M22 20 H37 M22 26 H35" stroke="#5aa9e6" stroke-width="3" stroke-linecap="round"/>`},
@@ -186,7 +195,7 @@ const GIM={
       if(d>1e-9){const k=BH_A*DT*(1-d/BH_R);b.vx=b.vx*BH_DRAG+dx/d*k;b.vy=b.vy*BH_DRAG+dy/d*k}return false},   // 引き寄せながら少しずつ減速させ、渦を巻いて落ちていくように
     view({ol,p,add,ghost,base}){ // 黒い穴と、回る降着円盤
       const core=add(M(new THREE.SphereGeometry(1.5,20,14),ghost?base:toon('#140f2a'),ol));core.position.z=.6;core.scale.z=.35;
-      const ring=add(new THREE.Mesh(new THREE.RingGeometry(1.8,BH_R/10,48,1),ghost?base:new THREE.MeshBasicMaterial({color:'#7b5cff',transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide})));ring.position.z=.06;
+      const ring=add(new THREE.Mesh(new THREE.RingGeometry(1.8,BH_R/10,48,1),ghost?base:new THREE.MeshBasicMaterial({color:'#7b5cff',transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide})));ring.position.z=.06;ring.renderOrder=2;
       const disk=add(new THREE.Mesh(new THREE.TorusGeometry(2.3,.32,8,40),ghost?base:toon(p.owner>=0?PC[p.owner]:'#7b5cff')));disk.position.z=.8;
       const arms=[];for(let i=0;i<3;i++){const a=add(new THREE.Mesh(new THREE.TorusGeometry(3.6+i*1.6,.08,4,40,Math.PI*.7),ghost?base:new THREE.MeshBasicMaterial({color:'#b9a6ff',transparent:true,opacity:.6})));a.position.z=.3;arms.push(a)}
       return()=>{const t=performance.now()/1000;disk.rotation.z=t*3;arms.forEach((a,i)=>{a.rotation.z=-t*(1.6-i*.35)+i*2})}},
@@ -203,10 +212,114 @@ const GIM={
       const tag=add(textSprite('+'+COIN_V,'#ffd23f'));tag.position.set(0,0,DEP+1.6);tag.scale.set(2.2,1.1,1);
       return()=>{piv.rotation.z=performance.now()/1000*3}},
     fx:{coin(e){floaty(e.x,e.y-16,'+'+COIN_V+'!','#ffb800');debris(e.x,e.y,'#ffd23f',12);SFX.play('gate',{x:e.x,v:e.v})}},
-    icon:()=>`<circle cx="20" cy="20" r="14" fill="#ffd23f" stroke="#1d2550" stroke-width="2.5"/><circle cx="20" cy="20" r="9" fill="none" stroke="#e0a800" stroke-width="2.5"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#1d2550">+</text>`}
+    icon:()=>`<circle cx="20" cy="20" r="14" fill="#ffd23f" stroke="#1d2550" stroke-width="2.5"/><circle cx="20" cy="20" r="9" fill="none" stroke="#e0a800" stroke-width="2.5"/><text x="20" y="25" font-size="12" font-weight="800" text-anchor="middle" fill="#1d2550">+</text>`},
+
+  /* かくれ線:置いた人にしか見えない短い線(当たり判定あり)。玉が一度でも当たると全員に見えるようになる。
+     ほかの人に場所が分からないよう、重なりの判定には入らない(かくれ線の上にも、かくれ線を他の物の上にも置ける) */
+  hidden:{name:'かくれ線',rot:1,hidden:1,
+    init:()=>({seen:0}),
+    fp(p){const d=dirOf(p.a);return[[p.x-d[0]*HID_H,p.y-d[1]*HID_H,p.x+d[0]*HID_H,p.y+d[1]*HID_H,LR]]},
+    shapes(p){const d=dirOf(p.a);return[S(p.x-d[0]*HID_H,p.y-d[1]*HID_H,p.x+d[0]*HID_H,p.y+d[1]*HID_H,LR,{pid:p.id})]},
+    hit(w,b,p){if(!p.st.seen){p.st.seen=1;w.ev.push({t:'reveal',x:p.x,y:p.y})}},
+    reset(p){p.st.seen=0},
+    view({ol,g,p,add,mat,ghost,L,d,cx,cy}){ // 線と同じ丸い棒。見えるのは置いた人だけ(当たったら全員)。見つかる前は半透明
+      const a=L(cx-d[0]*HID_H,cy-d[1]*HID_H),b2=L(cx+d[0]*HID_H,cy+d[1]*HID_H);const m=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,LR,mat,ghost?false:ol));m.position.z=.4;
+      if(ghost)return;const eye=add(textSprite('👁','#ffffff'));eye.position.set(0,0,DEP+1.2);eye.scale.set(1.6,.8,1);
+      return()=>{const s=!!p.st.seen;g.visible=s||sees(p);mat.transparent=!s;mat.opacity=s?1:.45;eye.visible=!s}},
+    fx:{reveal(e){floaty(e.x,e.y-14,'見つけた!','#ffffff');boom(e.x,e.y);SFX.play('hit',{x:e.x,v:400})}},
+    hint:'かくれ線:相手には見えない線(玉が当たるとばれる)',
+    icon:(c,st)=>`<path d="M6 30 L34 10" stroke="${c}" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 6" ${st}/><circle cx="20" cy="20" r="6" fill="#fff" stroke="#1d2550" stroke-width="2"/><circle cx="20" cy="20" r="2.5" fill="#1d2550"/>`},
+
+  /* 磁石:半径 MAG_R の中で、2点以上の玉は引き寄せ、1点の玉ははじく(中心に近いほど強い)。本体には当たる */
+  magnet:{name:'磁石',
+    fp:p=>[[p.x,p.y,p.x,p.y,MAG_B+3]],
+    shapes:p=>[C(p.x,p.y,MAG_B,{pid:p.id})],
+    pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;if(d2>=MAG_R*MAG_R||d2<1e-9)return false;const d=Math.sqrt(d2),k=MAG_A*DT*(1-d/MAG_R)*(b.val>=2?1:-1);b.vx+=dx/d*k;b.vy+=dy/d*k;return false},
+    view({ol,p,add,mat,ghost,base}){ // U字の磁石と、引く(赤)・はじく(青)の輪
+      const piv=add(new THREE.Group());piv.position.z=1.2;
+      const u=M(new THREE.TorusGeometry(.75,.32,10,24,Math.PI),mat,ol);u.rotation.z=Math.PI;piv.add(u);
+      for(const[s,c]of[[-1,'#e8455a'],[1,'#3d7bff']]){const t=M(boxGeo(.64,.55,.64),ghost?mat:toon(c),ol);t.position.set(s*.75,.25,0);piv.add(t)}
+      const ring=add(new THREE.Mesh(new THREE.RingGeometry(MAG_R/10-.25,MAG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#e8455a',transparent:true,opacity:.25,depthWrite:false,side:THREE.DoubleSide})));ring.position.z=.06;ring.renderOrder=2;
+      return()=>{const t=performance.now()/1000;const s=1-((t*.8)%1)*.6;ring.scale.set(s,s,1)}},
+    hint:'磁石:2点以上の玉を引き寄せ、1点の玉をはじく',
+    icon:(c,st)=>`<path d="M10 8 V22 A10 10 0 0 0 30 22 V8" stroke="${c}" stroke-width="8" fill="none" ${st}/><rect x="6" y="5" width="8" height="7" fill="#e8455a"/><rect x="26" y="5" width="8" height="7" fill="#3d7bff"/>`},
+
+  /* 低重力エリア:半径 LG_R の円の中では重力が LG_K だけ弱まる(玉に上向きの力を足す)。当たり判定なし。線は円の中にも引ける */
+  lowg:{name:'低重力エリア',
+    fp:p=>[[p.x,p.y,p.x,p.y,LG_FP]],
+    pass(w,b,p){if(b.proj)return false;const dx=b.x-p.x,dy=b.y-p.y;if(dx*dx+dy*dy<LG_R*LG_R)b.vy-=RS.g*LG_K*DT;return false},
+    view({p,add,ghost,base}){ // うっすら青い円と、ゆっくり昇る泡
+      const disc=add(new THREE.Mesh(new THREE.CircleGeometry(LG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#9fd8ff',transparent:true,opacity:.22,depthWrite:false,side:THREE.DoubleSide})));disc.position.z=.3;
+      const rim=add(new THREE.Mesh(new THREE.RingGeometry(LG_R/10-.18,LG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#5aa9e6',transparent:true,opacity:.7,depthWrite:false})));rim.position.z=.32;
+      disc.renderOrder=2;rim.renderOrder=2;
+      const bub=[];for(let i=0;i<6;i++){const m=new THREE.Mesh(new THREE.CircleGeometry(.28,12),ghost?base:new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.8,depthWrite:false}));m.position.z=.34;m.renderOrder=3;add(m);bub.push([m,(i*.37)%1,(i*2.3)%1*1.4-.7])}
+      return()=>{const t=performance.now()/1000,R=LG_R/10;for(const[m,o,x]of bub){const u=(t*.25+o)%1,yy=-R*.8+u*R*1.6;m.position.x=x*R*Math.sqrt(Math.max(0,1-(yy/R)**2));m.position.y=yy;if(!ghost)m.material.opacity=.8*Math.sin(u*Math.PI)}}},
+    hint:'低重力エリア:円の中は重力が弱い',
+    icon:()=>`<circle cx="20" cy="20" r="15" fill="#9fd8ff" stroke="#5aa9e6" stroke-width="2.5"/><path d="M20 28 V12 M14 18 L20 12 L26 18" stroke="#1d2550" stroke-width="3" fill="none" stroke-linecap="round"/>`},
+
+  /* ピニャータ:耐久100。玉が当たるたびに PIN_HIT 減る(爆発でも減る)。壊れると玉 PIN_B 個とコイン PIN_C 枚が飛び出す */
+  pinata:{name:'ピニャータ',
+    fp:p=>[[p.x,p.y,p.x,p.y,PIN_R+3]],
+    shapes:p=>[C(p.x,p.y,PIN_R,{pid:p.id})],
+    hit(w,b,p){p.hp-=PIN_HIT},
+    broke(w,p){for(let k=0;k<PIN_B;k++){const d=R120[64+k*7],b=addBall(w,p.x+d[0]*(PIN_R*.5),p.y+d[1]*(PIN_R*.5),d[0]*PIN_V,d[1]*PIN_V);b.hs=0}
+      for(let k=0;k<PIN_C;k++){const d=R120[15+k*15],q=clampPt(p.x+d[0]*PIN_CR,p.y+d[1]*PIN_CR);w.pieces.push(makePiece(w,'coin',0,Math.round(q[0]),Math.round(q[1]),-1))}
+      w.ev.push({t:'pinata',x:p.x,y:p.y})},
+    view({ol,p,add,mat,ghost}){ // カラフルな星形の張りぼて(壊れかけると揺れる)
+      const piv=add(new THREE.Group());piv.position.z=1.6;const cols=['#ff5fa2','#ffd23f','#5aa9e6','#7ee0c3','#ff8a1a'];
+      const body=M(new THREE.IcosahedronGeometry(PIN_R/10*.85,0),mat,ol);piv.add(body);
+      for(let i=0;i<5;i++){const c=M(new THREE.ConeGeometry(.42,1.1,8),ghost?mat:toon(cols[i]),ol);const a=i*Math.PI*2/5+Math.PI/2;c.position.set(Math.cos(a)*1.75,Math.sin(a)*1.75,0);c.rotation.z=a-Math.PI/2;piv.add(c)}
+      return()=>{const hurt=1-Math.max(0,p.hp)/100,t=performance.now()/1000;piv.rotation.z=Math.sin(t*(3+hurt*14))*(.06+hurt*.3)}},
+    fx:{pinata(e){boom(e.x,e.y);for(const c of['#ff5fa2','#ffd23f','#5aa9e6','#7ee0c3'])debris(e.x,e.y,c,8);floaty(e.x,e.y-20,'パカーン!','#ff5fa2');SFX.play('break',{x:e.x})}},
+    hint:'ピニャータ:壊れると玉とコインが飛び出す',
+    icon:(c,st)=>`<path d="M20 4 L24 15 L36 15 L26 22 L30 34 L20 27 L10 34 L14 22 L4 15 L16 15 Z" fill="${c}" ${st}/><circle cx="20" cy="20" r="4" fill="#ffd23f"/>`},
+
+  /* 鬼の首:横顔の石像。向いている方へ、ONI_T ティックごとに ONI_ON ティックのあいだ火を吹く。火(長さ ONI_L、半幅 ONI_W)に入った玉は消える。
+     火の時刻は盤面のティック数 w.tick で決まる(全員同じ)。本体には当たる */
+  oni:{name:'鬼の首',rot:1,
+    fp:p=>[[p.x,p.y,p.x,p.y,ONI_B+3]],
+    shapes:p=>[C(p.x,p.y,ONI_B,{pid:p.id})],
+    tick(w,p){if(w.tick%ONI_T===ONI_T-ONI_ON)w.ev.push({t:'oniFire',x:p.x,y:p.y})},
+    pass(w,b,p){if(!oniOn(w.tick))return false;const d=dirOf(p.a);if(!inBand(b,p,d,ONI_L,ONI_W))return false;b.dead='fire';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'fire',bid:b.id});return true},
+    view({ol,p,add,mat,ghost,base,rz}){ // 石の頭(角・目・口)と、吹く火
+      const piv=add(new THREE.Group());piv.rotation.z=rz;const stone=ghost?mat:toon('#9aa0b5');
+      const head=M(new THREE.SphereGeometry(ONI_B/10,18,12),stone,ol);head.position.z=1.6;head.scale.set(1,.9,.8);piv.add(head);
+      const horn=M(new THREE.ConeGeometry(.45,1.3,10),ghost?mat:toon('#f2e6c8'),ol);horn.position.set(-.4,1.6,2.2);horn.rotation.z=.5;piv.add(horn);
+      const jaw=M(boxGeo(1,.9,.7),mat,ol);jaw.position.set(1.3,-.5,1.4);piv.add(jaw);
+      const eye=M(new THREE.SphereGeometry(.25,10,8),ghost?mat:toon('#ff2a2a'));eye.position.set(.75,.5,2.6);piv.add(eye);
+      const fire=new THREE.Mesh(new THREE.ConeGeometry(ONI_W/10,ONI_L/10,16,1,true),ghost?base:new THREE.MeshBasicMaterial({color:'#ff7a1a',transparent:true,opacity:.75,depthWrite:false,side:THREE.DoubleSide}));
+      fire.rotation.z=Math.PI/2;fire.position.set(ONI_L/20+ONI_B/10*.6,0,1.5);piv.add(fire);
+      const core=new THREE.Mesh(new THREE.ConeGeometry(ONI_W/20,ONI_L/10*.8,12,1,true),ghost?base:new THREE.MeshBasicMaterial({color:'#fff2a0',transparent:true,opacity:.9,depthWrite:false}));core.rotation.z=Math.PI/2;core.position.set(ONI_L/25+ONI_B/10*.6,0,1.55);piv.add(core);
+      const guide=new THREE.Mesh(new THREE.PlaneGeometry(ONI_L/10,ONI_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#ff7a1a',transparent:true,opacity:.12,depthWrite:false}));guide.position.set(ONI_L/20+ONI_B/10*.6,0,.07);guide.renderOrder=2;piv.add(guide);
+      if(ghost){fire.visible=core.visible=false;return}
+      return()=>{const on=!!live&&oniOn(world.tick),warn=!!live&&!on&&(world.tick%ONI_T)>=ONI_T-ONI_ON-30,t=performance.now()/1000;
+        fire.visible=core.visible=on;if(on){const f=1+Math.sin(t*40)*.06;fire.scale.set(f,1,f);core.scale.set(f,1+Math.sin(t*33)*.05,f)}
+        eye.scale.setScalar(warn||on?1.5+Math.sin(t*30)*.3:1);guide.material.opacity=on?.25:warn?.18:.08}},
+    fx:{oniFire(e){SFX.play('canFire',{x:e.x})}},
+    hint:'鬼の首:向いている方へときどき火を吹く(火に入った玉は消える)',
+    icon:(c,st)=>`<circle cx="15" cy="20" r="10" fill="#9aa0b5" stroke="#1d2550" stroke-width="2.5"/><path d="M11 11 L8 3 L15 9" fill="#f2e6c8" stroke="#1d2550" stroke-width="2"/><circle cx="18" cy="17" r="2" fill="#ff2a2a"/><path d="M25 20 L38 14 L34 20 L38 26 Z" fill="#ff7a1a"/><rect x="3" y="31" width="24" height="5" rx="2" fill="${c}" ${st}/>`},
+
+  /* 一方通行の柵:矢印の向き(棒に垂直)には通り抜けられ、反対から来た玉ははね返す。壊れない */
+  oneway:{name:'一方通行の柵',rot:1,
+    fp(p){const d=dirOf(p.a);return[[p.x-d[0]*OW_H,p.y-d[1]*OW_H,p.x+d[0]*OW_H,p.y+d[1]*OW_H,6]]},
+    pass(w,b,p){if(b.proj)return false;const d=dirOf(p.a),nx=-d[1],ny=d[0];   // 通れる向き n
+      const c=closest(b.x,b.y,p.x-d[0]*OW_H,p.y-d[1]*OW_H,p.x+d[0]*OW_H,p.y+d[1]*OW_H),dx=b.x-c[0],dy=b.y-c[1],d2=dx*dx+dy*dy,R=BR+OW_T;
+      if(d2>=R*R)return false;const sn=(b.x-p.x)*nx+(b.y-p.y)*ny;if(sn<=0)return false;   // 通る前の側(-n)にいる玉は素通り
+      const vn=b.vx*nx+b.vy*ny;if(vn>=0)return false;                                       // 通り抜けた側(+n)から柵へ向かう玉だけはね返す
+      const dd=Math.sqrt(d2);let ux=nx,uy=ny;if(dd>1e-9){ux=dx/dd;uy=dy/dd}b.x=c[0]+ux*R;b.y=c[1]+uy*R;
+      const vu=b.vx*ux+b.vy*uy;if(vu<0){b.vx-=(1+RS.eBlock)*vu*ux;b.vy-=(1+RS.eBlock)*vu*uy}
+      if(vn<-20)w.ev.push({t:'hit',pid:p.id,x:b.x,v:-vn});return false},
+    view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と柵、通れる向きの矢印
+      const e=[L(cx-d[0]*OW_H,cy-d[1]*OW_H),L(cx+d[0]*OW_H,cy+d[1]*OW_H)];
+      for(const[px,py]of e){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
+      const bar=add(localCap(e[0][0]*10,-e[0][1]*10,e[1][0]*10,-e[1][1]*10,3,mat,ol));bar.position.z=.6;
+      const n=[-d[1],d[0]];for(const s of[-.5,.5]){const ar=add(M(new THREE.CircleGeometry(.75,3),ghost?mat:toon('#ffd23f'),ol));const ax=e[0][0]+(e[1][0]-e[0][0])*(.5+s*.6),ay=e[0][1]+(e[1][1]-e[0][1])*(.5+s*.6);ar.position.set(ax+n[0]*1.1,ay-n[1]*1.1,.9);ar.rotation.z=Math.atan2(-n[1],n[0])}},   // 通れる向きを指す三角
+    hint:'一方通行の柵:矢印の向きにだけ通れる',
+    icon:(c,st)=>`<rect x="4" y="22" width="32" height="6" rx="3" fill="${c}" ${st}/><path d="M20 20 V6 M13 12 L20 5 L27 12" stroke="#1d2550" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M20 30 V38" stroke="#e8455a" stroke-width="3" stroke-dasharray="2 3"/>`}
 };
 /* 範囲に力をかけるギミックの共通部分:玉が向き d の帯(長さ L、半幅 hw)の中にいるか */
 const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*d[1]+ry*d[0];return u>0&&u<L&&v<hw&&v>-hw};
 // ギミックの共通の入口(定義にないフックは何もしない)
 const gReady=p=>{const g=GIM[p.kind];return!g||!g.ready||g.ready(p)};
 const GIM_PLAY=Object.keys(GIM).filter(k=>!GIM[k].stage);   // プレイヤーが置けるギミック
+const GIM_BASIC=['bumper','gate','cannon','tunnel'];          // 基本セット(試合の設定「基本セットのみ」で使えるのはこれだけ)

@@ -593,3 +593,72 @@ test('どのギミックも描画でエラーを出さない', async ({ page }) 
   expect(kinds.length).toBeGreaterThanOrEqual(8);
   expect(errs).toEqual([]);
 });
+
+test('ギミック追加2:磁石・低重力・ピニャータ・鬼の首・一方通行の柵・かくれ線', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, out = {};
+    const run = (w, n, f) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); for (const e of w.ev) ev.push(e); w.ev.length = 0; w.done.length = 0; if (f) f(k); } return ev; };
+    // 磁石:2点以上の玉は近づき、1点の玉は離れる(重力なしで比べる)
+    const g0 = L.RS.g; L.RS.g = 0;
+    const magD = (val) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'magnet', 0, 270, 400, 0)); const b = L.addBall(w, 350, 400, 0, 0); b.val = val; run(w, 15); return Math.round(Math.abs(b.x - 270)); };
+    out.mag = [magD(2), magD(1)];
+    L.RS.g = g0;
+    // 低重力:円の中では落ちるのが遅い
+    const fall = (on) => { const w = L.newWorld(2); if (on) w.pieces.push(L.makePiece(w, 'lowg', 0, 270, 400, 0)); const b = L.addBall(w, 270, 360, 0, 0); run(w, 20); return b.y; };
+    out.lowg = [fall(true), fall(false)];
+    // ピニャータ:10回当たると壊れて、玉8個とコイン3枚が出る
+    { const w = L.newWorld(2); const p = L.makePiece(w, 'pinata', 0, 270, 400, 0); w.pieces.push(p); p.hp = 10; L.addBall(w, 270, 340, 0, 300); const ev = run(w, 30);
+      out.pin = [ev.filter((e) => e.t === 'pinata').length, w.pieces.filter((q) => q.kind === 'coin').length, w.pieces.some((q) => q.kind === 'pinata'), w.balls.length >= 8]; }
+    // 鬼の首(右向き):火を吹いている間に火の中へ入った玉は消える。吹いていない間は消えない
+    const oni = (t0) => { const w = L.newWorld(2); w.tick = t0; w.pieces.push(L.makePiece(w, 'oni', 0, 200, 400, 0)); const b = L.addBall(w, 280, 395, 0, -60); const ev = run(w, 3); return ev.some((e) => e.t === 'vanish' && e.why === 'fire'); };
+    out.oni = [oni(110), oni(0)];
+    // 一方通行の柵(横向き a=0 は下向きに通れる):上から落ちる玉は通り抜け、下から上がる玉ははね返る
+    const ow = (y, vy) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'oneway', 0, 270, 400, 0)); const b = L.addBall(w, 270, y, 0, vy); const g1 = L.RS.g; L.RS.g = 0; run(w, 20); L.RS.g = g1; return Math.round(b.y); };
+    out.ow = [ow(370, 300) > 400, ow(430, -300) > 400];
+    // かくれ線:重なりの判定に入らない。玉が当たると見えるようになる(st.seen)
+    { const w = L.newWorld(2); const h = L.makePiece(w, 'hidden', 0, 270, 400, 0); w.pieces.push(h);
+      const over = L.validate(w, L.makePiece(w, 'bumper', 0, 270, 400, 1)); const b = L.addBall(w, 270, 360, 0, 200); const ev = run(w, 20);
+      out.hid = [over, h.st.seen, ev.some((e) => e.t === 'reveal'), b.vy < 0 || b.y < 400]; }
+    return out;
+  });
+  expect(r.mag[0]).toBeLessThan(80);
+  expect(r.mag[1]).toBeGreaterThan(80);
+  expect(r.lowg[0]).toBeLessThan(r.lowg[1] - 10);
+  expect(r.pin).toEqual([1, 3, false, true]);
+  expect(r.oni).toEqual([true, false]);
+  expect(r.ow).toEqual([true, true]);   // 上から来た玉は抜けて下へ、下から来た玉ははね返って下に残る
+  expect(r.hid).toEqual(['', 1, true, true]);
+});
+
+test('基本セットのみ:バンパー・×3ゲート・大砲・トンネル以外は置けない(道具にも出ない)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false; L.ui.simG = false;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, basic: true, simG: false });
+    const m = L.match; while (m.ph === 0) L.matchPass();
+    const kinds = L.world.kinds, n0 = L.world.pieces.length, tk = () => m.ph * 100 + m.turn;
+    const tools = [...document.querySelectorAll('#tools [data-t]')].map((b) => b.dataset.t);
+    L.applyAct({ k: 'place', by: L.curPlayer(), tk: tk(), p: ['fan', 90, 150, 300, null] }); const n1 = L.world.pieces.length;
+    L.applyAct({ k: 'place', by: L.curPlayer(), tk: tk(), p: ['bumper', 0, 150, 300, null] }); const n2 = L.world.pieces.length;
+    const ui = L.ui; ui.coins = true; ui.simG = true;
+    return { kinds, tools, n: [n1 - n0, n2 - n0], tool: ui.tool };
+  });
+  expect(r.kinds).toEqual(['bumper', 'gate', 'cannon', 'tunnel']);
+  expect(r.tools.filter((t) => t !== 'pen' && t !== 'erase').sort()).toEqual(['bumper', 'cannon', 'gate', 'tunnel']);
+  expect(r.n).toEqual([0, 1]);
+});
+
+test('かくれ線:試合中は置いた人にしか見えず、玉が当たると全員に見える。相手のかくれ線の上にも置ける', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, cpuN: 1, simG: false });   // 席0が人、席1が CPU
+    const w = L.world, mine = L.makePiece(w, 'hidden', 0, 150, 300, 0), cpus = L.makePiece(w, 'hidden', 0, 400, 300, 1); w.pieces.push(mine, cpus); L.changed();
+    await new Promise((f) => setTimeout(f, 200));
+    const seen0 = [L.sees(mine), L.sees(cpus)];
+    const over = L.validate(w, L.makePiece(w, 'bumper', 0, 400, 300, 0));   // 相手のかくれ線に重ねても置ける
+    cpus.st.seen = 1; L.changed();
+    const ui = L.ui; ui.coins = true;
+    return { seen0, over, seenAfter: cpus.st.seen === 1 };
+  });
+  expect(r.seen0).toEqual([true, false]);
+  expect(r.over).toBe('');
+});
