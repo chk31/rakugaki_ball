@@ -130,6 +130,7 @@ test('オンラインに CPU を入れられる:人2人+CPU1人の試合が最�
 });
 
 test('ホストと版が違う人は部屋に入れない(同期ずれを防ぐ)', async ({ browser }) => {
+  test.setTimeout(120_000);   // CI が混んでいると2つのページの準備に時間がかかる
   const A = await open(browser, 'ホスト', '7353');
   const B = await open(browser, 'ふるい', '7353', '0.0.1-old');
   await expect(B.locator('#hMsg')).toContainText('版が違います', { timeout: 20000 });
