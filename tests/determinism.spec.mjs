@@ -315,32 +315,83 @@ test('×3の玉:バンパーの得点にも倍率が効き、やり直しゴー�
   expect([3, null]).toContain(r.goal);
 });
 
-test('試合:ギミックは全員が同時に置き、置き場所が被った人どうしは置けない(設定で順番にも戻せる)', async ({ page }) => {
+test('試合:ギミックは全員が同時に置き、被った人は赤い所と被ったギミックを避けて置き直す(設定で順番にも戻せる)', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false; L.startMatch(3);
-    const m = L.match, tk = () => m.ph * 100 + m.turn;
+    const m = L.match, tk = () => L.turnKey();
     while (m.ph === 0) L.matchPass();
     // 1人目と2人目は重なる置き方(バンパーと×3ゲート)、3人目は離れた場所
     const plan = [['bumper', 0, 150, 300], ['gate', 0, 165, 300], ['bumper', 0, 400, 500]];
-    const n0 = L.world.pieces.length, mid = [];
-    for (let i = 0; i < 3; i++) { const by = L.curPlayer(), a = plan[i]; L.applyAct({ k: 'place', by, tk: tk(), p: [a[0], a[1], a[2], a[3], null] }); mid.push(L.world.pieces.length); }
+    const n0 = L.world.pieces.length, mid = [], seats = [];
+    for (let i = 0; i < 3; i++) { const by = L.curPlayer(), a = plan[i]; seats.push(by); L.applyAct({ k: 'place', by, tk: tk(), p: [a[0], a[1], a[2], a[3], null] }); mid.push(L.world.pieces.length); }
     const after = L.world.pieces.slice(n0).map((p) => p.kind), rv = m.reveals[1];
+    // 置き直し:被った2人だけ。赤い所(被った場所を広げた所)と、被ったギミック(バンパー・ゲート)は使えない
+    const redo = { ph: m.ph, order: m.order.slice(), redo: m.redo, nz: L.world.excl.c.length, kinds: L.useKinds(L.world, seats[0]) };
+    const p0 = seats[0], inZone = L.validate(L.world, L.makePiece({ nextId: -1 }, 'cannon', 0, 150, 330, p0)), ban = L.validate(L.world, L.makePiece({ nextId: -1 }, 'bumper', 0, 500, 200, p0));
+    const ok = L.validate(L.world, L.makePiece({ nextId: -1 }, 'cannon', 0, 500, 200, p0));
+    const o2 = m.order.slice();
+    L.applyAct({ k: 'place', by: o2[0], tk: tk(), p: ['cannon', 0, 520, 200, null] });
+    L.applyAct({ k: 'place', by: o2[1], tk: tk(), p: ['cannon', 0, 300, 420, null] });
+    const after2 = L.world.pieces.slice(n0).map((p) => p.kind).sort();
+    const res = { n0, mid, after, nClash: rv.clash.length, nPut: rv.put.length, redo, inZone, ban, ok, after2, more: rv.more && rv.more[0].put.length, ph: m.ph, excl: L.world.excl };
     // 設定を切ると、これまで通り1人ずつ順番に置く
     L.ui.simG = false; L.startMatch(2); const m2 = L.match; while (m2.ph === 0) L.matchPass();
-    const by2 = L.curPlayer(); L.applyAct({ k: 'place', by: by2, tk: m2.ph * 100 + m2.turn, p: ['bumper', 0, 150, 300, null] });
+    const by2 = L.curPlayer(); L.applyAct({ k: 'place', by: by2, tk: L.turnKey(), p: ['bumper', 0, 150, 300, null] });
     L.ui.simG = true;
-    return { n0, mid, after, nClash: rv.clash.length, nPut: rv.put.length, ph: m.ph, seq: [m2.simG, L.world.pieces.length, m2.ph] };
+    res.seq = [m2.simG, L.world.pieces.length, m2.ph];
+    return res;
   });
   expect(r.mid).toEqual([r.n0, r.n0, r.n0 + 1]); // 全員がそろうまで盤面には出ない
   expect(r.after).toEqual(['bumper']);
   expect([r.nClash, r.nPut]).toEqual([2, 1]);
-  expect(r.ph).toBe(2);
+  expect(r.redo.ph).toBe(1); expect(r.redo.order.length).toBe(2); expect(r.redo.redo).toBe(1); expect(r.redo.nz).toBeGreaterThan(0);
+  expect(r.redo.kinds).not.toContain('bumper'); expect(r.redo.kinds).not.toContain('gate'); expect(r.redo.kinds).toContain('cannon');
+  expect(r.inZone).toContain('赤い所'); expect(r.ban).toContain('被ったギミック'); expect(r.ok).toBe('');
+  expect(r.after2).toEqual(['bumper', 'cannon', 'cannon']); expect(r.more).toBe(2);
+  expect(r.ph).toBe(2); expect(r.excl).toBeUndefined();
   expect(r.seq).toEqual([false, 1, 1]);
 });
 
+test('試合:ギミックの持ち時間は線より10秒長い(詳細ルールで変えられる)、ギミックを1人2個なら2回公開する', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null);
+    L.startMatch(2, { N: 2, seed: 5, wseed: 7, gap: 18, tsec: 20, coins: 0, flow: 'l1g2b5' });
+    const m = L.match, lim = [L.turnLim()]; while (m.ph === 0) L.matchPass(); lim.push(L.turnLim());
+    const put = (x, y) => { const by = L.curPlayer(); L.applyAct({ k: 'place', by, tk: L.turnKey(), p: ['bumper', 0, x + by * 200, y, null] }); };
+    put(100, 300); put(100, 300); const n1 = L.world.pieces.length, ph1 = m.ph, round = m.round;
+    put(100, 500); put(100, 500); const n2 = L.world.pieces.length;
+    const g = L.match;
+    L.startMatch(2, { N: 2, seed: 5, wseed: 7, gap: 18, tsec: 20, gplus: 0, coins: 0 }); while (L.match.ph === 0) L.matchPass();
+    return { lim, n1, ph1, round, n2, ph: g.ph, lim0: L.turnLim(), txt: document.getElementById('mRule').textContent };
+  });
+  expect(r.lim).toEqual([20, 30]);
+  expect([r.n1, r.ph1, r.round]).toEqual([2, 1, 1]);
+  expect([r.n2, r.ph]).toEqual([4, 2]);
+  expect(r.lim0).toBe(20);
+  expect(r.txt).toContain('ギミック20秒');
+});
+
+test('CPU:同時配置のギミックは先読みで決めておき、番が来たらすぐ置く', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.cpuN = 1; L.ui.cpuLv = 1; L.ui.coins = false; L.ui.ordRnd = false; L.ui.ord = [0, 1];
+    L.startMatch(2); const m = L.match, t0 = performance.now(), sl = (t) => new Promise((f) => setTimeout(f, t));
+    while (m.ph === 0 && performance.now() - t0 < 30000) { if (!L.isCpu(L.curPlayer())) L.matchPass(); await sl(30); }
+    // ギミックの段階:人(先手)が考えている間に、CPU の先読みが終わる
+    const ph = m.ph, first = L.curPlayer(); await sl(4000);
+    const ready = Object.values(m.pre).every((J) => J.res !== undefined);
+    L.matchPass(); const tTurn = performance.now();
+    while (m.plans[1] === undefined && m.ph === 1 && performance.now() - tTurn < 10000) await sl(10);
+    const wait = performance.now() - tTurn;
+    L.ui.cpuN = 0; L.ui.ordRnd = true;
+    return { ph, first, ready, wait };
+  });
+  expect([r.ph, r.first, r.ready]).toEqual([1, 0, true]);
+  expect(r.wait).toBeLessThan(600);   // 先読みがなければ、考える時間+0.9秒待ってから置く
+});
 // 実時間を測るので、ほかのテスト(CPU の計算など)と同時に走って CPU が混むと外れることがある。外れたら2回までやり直す
 test.describe(() => {
   test.describe.configure({ retries: 2 });
+
 test('再生の長さは描画の回数(モニターの Hz・処理の重さ)によらず、経過時間で決まる', async ({ page }) => {
   const run = (busy) => page.evaluate(async (busy) => {
     const L = window.__lab; L.showHome(null); L.setFF(false); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;
