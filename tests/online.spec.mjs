@@ -136,3 +136,42 @@ test('ホストと版が違う人は部屋に入れない(同期ずれを防ぐ)
   await expect(B.locator('#hMsg')).toContainText('再読み込み');
   await expect(A.locator('#lCount')).toHaveText(/^1人/);
 });
+
+// 全部の種類のギミックを、置ける所にランダムに置く(行動は act で送る)
+const stepAll = (p) => p.evaluate(() => {
+  const L = window.__lab, m = L.match; if (!m) return 'none'; if (m.done) return 'done'; if (m.wait) return 'wait';
+  const f = L.FLOW[m.ph];
+  if (f.k === 'drop') { if (m.host && !m.dropping) L.matchDrop(); return 'drop'; }
+  const sim = f.sim && m.simG;
+  if (sim ? m.plans[m.me] !== undefined : L.curPlayer() !== m.me) return 'other';
+  if (f.what === 't') { const y = 150 + ((m.turn * 97 + m.ph * 41 + m.me * 61) % 480), x = 50 + ((m.turn * 53 + m.me * 90) % 300), pts = L.strokeOf([[x, y], [x + 120, y + 25]]);
+    if (!L.validate(L.world, L.makeLine({ nextId: -1 }, pts, m.me))) { L.ui.draft = [pts]; L.commitDraft(); return 'place'; } L.matchPass(); return 'pass'; }
+  const ks = L.useKinds(L.world, m.me); window.__ki = (window.__ki || 0) + 1;
+  let z = (m.ph * 977 + m.me * 131 + window.__ki * 71) | 0; const R = () => { z = (z * 16807 + 11) % 2147483647; return (z & 0xffff) / 65536; };
+  for (let t = 0; t < 200; t++) {
+    const k = ks[(window.__ki + t) % ks.length], x = 60 + Math.floor(R() * 420), y = 150 + Math.floor(R() * 500), g = GIM[k], ex = g.rnd ? g.rnd(R, x, y) : null;
+    const c = L.makePiece({ nextId: -1 }, k, Math.floor(R() * 120), x, y, m.me, ex);
+    if (!L.validate(L.world, c) && (!g.ready || g.ready(c))) { act({ k: 'place', by: m.me, tk: L.turnKey(), p: [k, c.a, c.x, c.y, c.st] }); return 'place'; }
+  }
+  L.matchPass(); return 'pass';
+});
+for (const [code, cpu, flow] of [['7371', 1, 'g2b5l2b5g1l1b8']]) test(`詳細ルール(試合の流れ ${flow}・インク・倍率・使えるギミックなど)はホストの値で全員そろい、CPU 入りでも同期する`, async ({ browser }) => {
+  test.setTimeout(300_000);
+  const A = await open(browser, 'ホスト', code), B = await open(browser, 'ゲスト', code);
+  for (const p of [A, B]) await p.evaluate(() => { const o = window.NET.hash; window.__hl = []; window.NET.hash = (ph, h) => { window.__hl.push([ph, h]); o(ph, h); }; });
+  await expect(A.locator('#lCount')).toHaveText(/^2人/);
+  if (cpu) await A.click('#lCpuSeg [data-v="1"]');
+  await A.evaluate((flow) => { const r = window.__lab.ui.rule; Object.assign(r, { flow, coins: 6, ink: 150, tunInk: 600, gateM: 5, tsec: 15, gplus: 0, kinds: ['bumper', 'gate', 'tunnel', 'cannon', 'hole', 'rock', 'alpha', 'zeta', 'drill', 'seed'] }); }, flow);
+  // ゲストの手元の詳細ルールはわざと違う値にしておく(試合ではホストの値を使うこと)
+  await B.evaluate(() => { const r = window.__lab.ui.rule; Object.assign(r, { flow: 'l1b2', coins: 0, ink: 500, tunInk: 150, gateM: 2, tsec: 90, gplus: 30, kinds: ['bumper'] }); });
+  await A.click('#lStart');
+  for (const p of [A, B]) await p.waitForFunction(() => window.__lab.match && window.__lab.match.net, null, { timeout: 15000 });
+  for (const p of [A, B]) await p.evaluate(() => { window.__lab.ui.speed = 0; });
+  const cfg = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab; return [L.FLOW.map((f) => f.k + (f.n || f.rounds)).join(), L.RS.ink, L.RS.tunInk, L.RS.gateM, L.world.kinds, L.match.limit, L.match.gplus, L.world.pieces.length, L.hashOf(L.world)]; })));
+  expect(cfg[1]).toEqual(cfg[0]);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 280_000) { const r = await Promise.all([A, B].map(stepAll)); if (r.every((x) => x === 'done')) break; await A.waitForTimeout(40); }
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hl: window.__hl, tally: window.__lab.world.tally.slice(0, 3) }))));
+  expect(res[0].done).toBe(true);
+  expect(res[1]).toEqual(res[0]);
+});
