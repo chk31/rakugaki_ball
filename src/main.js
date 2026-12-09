@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.18.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.18.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -598,7 +598,9 @@ function settleDone(){
 function endAll(){
   if(live.before){const t=[...world.tally];restoreSnap(live.before);world.tally=t}
   live=null;world.cs=null;ui.ver++;ui.bulk=null;gcache.clear();vcache.key='';drawBulk();refreshUI();
-  if(match&&match.dropping){if(match.net)window.NET.hash(match.ph,hashOf(world));enterPhase(match.ph+1)}
+  if(match&&match.dropping){const ph=match.ph;
+    if(match.net){const h=hashOf(world);match.mine={ph,h,h0:match.h0};window.NET.hash(ph,h,match.h0,match.host?stateOf(world):null);if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
+    enterPhase(ph+1)}
 }
 function drawGhosts(){ghostG.clear();ui.ghosts.forEach((g,i)=>ghostG.add(thickLine(g.pts,new THREE.Color(g.col).getHex(),.25+.08*i)))}
 
@@ -816,7 +818,7 @@ function applyAct(a){
 // 届いた行動は、玉が落ちている間は待たせて順に適用する。ホストは抜けた人の番を自動でパスする
 function pumpActs(){
   if(!match||live)return;
-  while(match.acts.length&&!live)applyAct(match.acts.shift());
+  while(match.acts.length&&!live&&match.hold==null)applyAct(match.acts.shift());
   const ak=match.autoS||(match.autoS={});
   if(match.net&&window.NET.isHost&&simPh())for(let i=0;i<world.N;i++){const k=turnKey()+':'+i;if(match.gone[i]&&!planned(i)&&!ak[k]){ak[k]=1;window.NET.send({k:'pass',by:i,proxy:1,tk:turnKey()})}}
   if(match.net&&window.NET.isHost&&placePh()&&!simPh()&&match.gone[curPlayer()]){const k=match.ph+':'+match.turn;if(match.autoK!==k){match.autoK=k;window.NET.send({k:'pass',by:curPlayer(),proxy:1,tk:turnKey()})}}
@@ -1064,7 +1066,7 @@ function cpuDuel0(seed,lvs,opt){
 const canDrop=()=>!match.net||match.host;
 function matchDrop(){if(!inMatch()||FLOW[match.ph].k!=='drop'||match.dropping||live||!canDrop())return;act({k:'drop',ph:match.ph,by:match.net?match.me:0})}
 function startDrop(){
-  match.dropping=true;cancelPend();
+  match.dropping=true;cancelPend();if(match.net)match.h0=hashOf(world);   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
   ensureLive();live.before=null;const n=dropN(match.ph),g=match.gap;
   // 落とす位置は試合の種から決める(同じ種なら同じ位置。行動ログからの再現にも使える)
   for(let i=0;i<n;i++)live.q.push({t:live.t+i*g,s:Math.min(32,Math.floor(rng(match.seed,match.ph,i,1)*33)),d:rng(match.seed,match.ph,i,2)<.5?-1:1});
@@ -1285,8 +1287,30 @@ const netH={
   error(m){lobby=null;showHome('on');$('hMsg').textContent=m;$('hJoin').disabled=false},
   cursor(i,c){if(match&&match.net)match.rc={i:match.seat[i]??i,c}},
   stamp(i,st){if(match&&match.net)showStamp(st,match.seat[i]??i)},
-  desync(){notice('⚠ 同期ずれを検出しました(結果が端末ごとに違います)。全員ページを再読み込みして、版をそろえてください')}
+  // ホスト:ゲスト i の落下の結果が違った(ゲストの側でホストの結果にそろえる)。pre は落とす前の盤面から違っていたか
+  desync(i,pre){if(!match||!match.net)return;const s=match.seat[i]??i;notice(`⚠ ${pname(s)}の端末で同期ずれ(${pre?'置いた盤面':'玉の動き'})。ホストの結果にそろえました`)},
+  // ゲスト:ホストの落下の結果。まだ自分の落下が終わっていなければ、終わったときに比べる
+  sync(ph,h,h0,st){if(!match||!match.net||match.host)return;(match.hs||(match.hs={}))[ph]={h,h0,s:st};
+    if(match.hold===ph){const r=syncFix(ph);if(r){match.hold=null;if(r===2)enterPhase(match.ph)}}}   // そろえたあとの盤面で今の段階を始め直す(手番の順や置けるギミックをそろえる)
 };
+/* ---- 同期ずれの手当て(オンライン) ----
+   落下が終わるたびにホストが盤面の中身(stateOf)を配る。ゲストは自分の結果のハッシュと比べ、違っていればホストの中身に置き換える。
+   ホストの中身は次の段階の行動より先に届く(ホストが配る順)。ゲストは届くまで次の行動を適用しない(match.hold)ので、置き換えても行動は失われない */
+const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return q}),n:w.nextId,t:w.tally.slice(),k:w.tick,gc:w.gc?w.gc.slice():null});
+// 落下 ph のホストの結果が届いていれば比べて、違えばそろえる。まだ届いていなければ 0、同じなら 1、そろえたら 2
+function syncFix(ph){const z=match.hs&&match.hs[ph],m=match.mine;if(!z||!m||m.ph!==ph)return 0;delete match.hs[ph];
+  if(z.h!==m.h&&z.s){const pre=z.h0!==m.h0;
+    console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,syncDiff(world,z.s));
+    world.pieces=z.s.p;world.nextId=z.s.n;world.tally=z.s.t;world.tick=z.s.k;world.gc=z.s.gc||undefined;world.balls=[];world.cs=null;
+    clearPieceObjs();changed();drawFace();ui.ghosts=[];drawGhosts();
+    match.fixed=(match.fixed||0)+1;
+    notice('⚠ 同期ずれ('+(pre?'置いた盤面':'玉の動き')+')があったので、ホストの結果にそろえました'+(hashOf(world)===z.h?'':'(そろえきれませんでした)'));return 2}
+  return 1}
+// 何が違っていたか(調べる用。コンソールに出す)
+function syncDiff(w,s){const out=[];if(w.tally.join()!==s.t.join())out.push('点 '+w.tally.join()+' → '+s.t.join());if(w.nextId!==s.n)out.push('nextId '+w.nextId+' → '+s.n);if(w.tick!==s.k)out.push('tick '+w.tick+' → '+s.k);
+  const A=new Map(w.pieces.map(p=>[p.id,p])),B=new Map(s.p.map(p=>[p.id,p]));
+  for(const[id,p]of A){const q=B.get(id);if(!q)out.push('こちらだけ '+id+' '+p.kind);else{const{_f,...a}=p;if(JSON.stringify(a)!==JSON.stringify(q))out.push('違う '+id+' '+p.kind)}}
+  for(const[id,q]of B)if(!A.has(id))out.push('ホストだけ '+id+' '+q.kind);return out}
 function exitMatchQuiet(){restoreRS();lastWin=null;$('winPop').hidden=true;ui.stamp=null;match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
 $('home').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;
   if(g==='lab'){showHome(null);if(match)exitMatch();refreshUI();setStatus('ラボ:自由に線を引いて試せます')}else showHome(g)});

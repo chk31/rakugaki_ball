@@ -3,6 +3,7 @@
    - 最初の接続相手を見つける仲介(シグナリング)には PeerJS の公開サーバーを使う。
    - 部屋コード4桁から決まる ID を最初に取った人がホストになり、後から来た人はホストにつなぐ(星形)。
    - 試合の行動は全員がホストに送り、ホストが届いた順に全員へ配る。全員が同じ順に適用するので結果がそろう。
+   - 落下が終わるたびにホストが盤面の中身を配り、万一ずれていたゲストはホストの結果にそろえる(点数が端末ごとに違ったままにならない)。
    シミュレーションには触れない(main.js の netH に届いたものを渡すだけ)。 */
 (function () {
   'use strict';
@@ -56,10 +57,11 @@
     const m = { t: 'act', a };
     bcast(m); H.act(a);
   }
-  function hostHash(from, ph, h) {
-    const k = hashes[ph] = hashes[ph] || {}; k[from] = h;
+  // 落下ごとの盤面のハッシュを比べる。h0 は落下を始める前のハッシュ(ずれたのが置いた時点か、落下中かを見分ける)
+  function hostHash(from, ph, h, h0) {
+    const k = hashes[ph] = hashes[ph] || {}; k[from] = { h, h0 };
     const mine = k[0]; if (mine == null) return;
-    for (const i in k) if (k[i] !== mine) { bcast({ t: 'desync' }); H.desync(); return }
+    for (const i in k) if (i !== '0' && k[i].h !== mine.h && !k[i].told) { k[i].told = 1; H.desync(+i, k[i].h0 !== mine.h0) }
   }
   function onGuest(c) {
     c.on('open', () => {
@@ -75,7 +77,7 @@
       const i = players.findIndex(p => p.conn === c); if (i < 0 || !d) return;
       players[i].seen = Date.now();
       if (d.t === 'act') hostAct(i, d.a);
-      else if (d.t === 'hash') hostHash(i, d.ph, d.h);
+      else if (d.t === 'hash') hostHash(i, d.ph, d.h, d.h0);
       else if (d.t === 'stamp') { const m = { t: 'stamp', i, s: d.s }; players.forEach((p, j) => { if (j !== i && p.conn && p.on) send(p.conn, m) }); H.stamp(i, d.s) }
       else if (d.t === 'cur') { const m = { t: 'cur', i, c: d.c }; players.forEach((p, j) => { if (j !== i && p.conn && p.on) send(p.conn, m) }); H.cursor(i, d.c) }
     });
@@ -114,7 +116,7 @@
         else if (d.t === 'start') H.start(d.cfg);
         else if (d.t === 'act') H.act(d.a);
         else if (d.t === 'left') H.left(d.i);
-        else if (d.t === 'desync') H.desync();
+        else if (d.t === 'sync') H.sync(d.ph, d.h, d.h0, d.s);
         else if (d.t === 'cur') H.cursor(d.i, d.c);
         else if (d.t === 'stamp') H.stamp(d.i, d.s);
         else if (d.t === 'reject') { const h = H; leave(); h.error(d.why) }
@@ -157,7 +159,8 @@
   // 置こうとしている位置(描画用)。順番の管理はせず、ほかの人へそのまま中継する
   function cursor(c) { if (isHost) bcast({ t: 'cur', i: 0, c }); else send(toHost, { t: 'cur', c }) }
   function stamp(st) { if (isHost) bcast({ t: 'stamp', i: 0, s: st }); else send(toHost, { t: 'stamp', s: st }) }
-  function hash(ph, h) { if (isHost) hostHash(0, ph, h); else send(toHost, { t: 'hash', ph, h }) }
+  // 落下が終わったときの盤面。ホストは自分の盤面の中身 st も配り、ゲストは結果が違えばそれにそろえる(main.js の netH.sync)
+  function hash(ph, h, h0, st) { if (isHost) { bcast({ t: 'sync', ph, h, h0, s: st }); hostHash(0, ph, h, h0) } else send(toHost, { t: 'hash', ph, h, h0 }) }
   function leave() {
     gen++; clearInterval(beat); hostSeen = 0;
     try { if (toHost) toHost.close() } catch (e) { }

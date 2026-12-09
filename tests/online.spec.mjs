@@ -158,7 +158,7 @@ const stepAll = (p) => p.evaluate(() => {
 for (const [code, cpu, flow] of [['7371', 0, 'g2b4l2b4g1b5']]) test(`詳細ルール(試合の流れ ${flow}・インク・倍率・使えるギミックなど)はホストの値で全員そろい、同期する`, async ({ browser }) => {
   test.setTimeout(300_000);
   const A = await open(browser, 'ホスト', code), B = await open(browser, 'ゲスト', code);
-  for (const p of [A, B]) await p.evaluate(() => { const o = window.NET.hash; window.__hl = []; window.NET.hash = (ph, h) => { window.__hl.push([ph, h]); o(ph, h); }; });
+  for (const p of [A, B]) await p.evaluate(() => { const o = window.NET.hash; window.__hl = []; window.NET.hash = (ph, h, ...r) => { window.__hl.push([ph, h]); o(ph, h, ...r); }; });
   await expect(A.locator('#lCount')).toHaveText(/^2人/);
   if (cpu) await A.click('#lCpuSeg [data-v="1"]');
   await A.evaluate((flow) => { const r = window.__lab.ui.rule; Object.assign(r, { flow, coins: 6, ink: 150, tunInk: 600, gateM: 5, tsec: 15, gplus: 0, kinds: ['bumper', 'gate', 'tunnel', 'cannon', 'hole', 'rock', 'alpha', 'zeta', 'drill', 'seed'] }); }, flow);
@@ -174,4 +174,24 @@ for (const [code, cpu, flow] of [['7371', 0, 'g2b4l2b4g1b5']]) test(`詳細ル�
   const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hl: window.__hl, tally: window.__lab.world.tally.slice(0, 3) }))));
   expect(res[0].done).toBe(true);
   expect(res[1]).toEqual(res[0]);
+});
+
+test('落下の結果が端末ごとにずれても、ゲストはホストの結果にそろえる(点数が違ったままにならない)', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const A = await open(browser, 'ホスト', '7381'), B = await open(browser, 'ゲスト', '7381');
+  await expect(A.locator('#lCount')).toHaveText(/^2人/);
+  await A.evaluate(() => { Object.assign(window.__lab.ui.rule, { flow: 'l1b4l1b4', coins: 0, tsec: 30 }); });
+  // ゲストだけ、1回目の落下のあとに盤面をわざと壊す(点を足し、線を少し動かす)
+  await B.evaluate(() => { const o = window.NET.hash; let n = 0; window.NET.hash = (...a) => { o(...a); if (n++) return; const w = window.__lab.world; w.tally[1] += 5; const l = w.pieces.find((p) => p.kind === 'line'); if (l) l.pts = l.pts.map((q) => [q[0] + 4, q[1] - 3]); window.__lab.changed(); }; });
+  await A.click('#lStart');
+  for (const p of [A, B]) await p.waitForFunction(() => window.__lab.match && window.__lab.match.net, null, { timeout: 15000 });
+  for (const p of [A, B]) await p.evaluate(() => { window.__lab.ui.speed = 0; });
+  const t0 = Date.now();
+  while (Date.now() - t0 < 150_000) { const r = await Promise.all([A, B].map(stepAll)); if (r.every((x) => x === 'done')) break; await A.waitForTimeout(40); }
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab; return { done: L.match.done, h: L.hashOf(L.world), tally: L.world.tally.slice(0, 2), fixed: L.match.fixed | 0 }; })));
+  expect(res[0].done).toBe(true);
+  expect(res[1].h).toBe(res[0].h);
+  expect(res[1].tally).toEqual(res[0].tally);
+  expect(res[0].fixed).toBe(0);
+  expect(res[1].fixed).toBe(1);
 });
