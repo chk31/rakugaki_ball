@@ -3,7 +3,7 @@
    - 最初の接続相手を見つける仲介(シグナリング)には PeerJS の公開サーバーを使う。
    - 部屋コード4桁から決まる ID を最初に取った人がホストになり、後から来た人はホストにつなぐ(星形)。
    - 試合の行動は全員がホストに送り、ホストが届いた順に全員へ配る。全員が同じ順に適用するので結果がそろう。
-   - 落下が終わるたびにホストが盤面の中身を配り、万一ずれていたゲストはホストの結果にそろえる(点数が端末ごとに違ったままにならない)。
+   - 行動を1つ適用するたびと、落下が終わるたびにホストが盤面の中身を配り、万一ずれていたゲストはホストの結果にそろえる(点数が端末ごとに違ったままにならない)。
    シミュレーションには触れない(main.js の netH に届いたものを渡すだけ)。 */
 (function () {
   'use strict';
@@ -21,7 +21,7 @@
   let peer = null, isHost = false, code = '', H = null, gen = 0;
   let players = [];      // ホスト側:[{name, conn(ホスト自身は null), on}]
   let toHost = null;     // ゲスト側:ホストへの接続
-  let started = false, hashes = {}, beat = 0, hostSeen = 0;
+  let started = false, hashes = {}, beat = 0, hostSeen = 0, seq = 0;   // seq:行動の通し番号(ホストが付ける。行動ごとの照合に使う)
   const BEAT = 2000, DEAD = 8000;   // 2秒ごとに生存確認し、8秒返事がなければ抜けたとみなす
 
   function load() {
@@ -54,6 +54,7 @@
     if (!a || typeof a !== 'object') return;
     // 行動は送ってきた人のものとして扱う(なりすまし防止。落とすのはホストだけなので by で判定する)。ホストが抜けた人の代わりにパスするときだけ proxy を付ける
     if (!(from === 0 && a.proxy)) a.by = from;
+    a.q = ++seq;
     const m = { t: 'act', a };
     bcast(m); H.act(a);
   }
@@ -121,6 +122,7 @@
         else if (d.t === 'act') H.act(d.a);
         else if (d.t === 'left') H.left(d.i);
         else if (d.t === 'sync') H.sync(d.ph, d.h, d.h0, d.s);
+        else if (d.t === 'chk') H.chk(d.q, d.h, d.s);
         else if (d.t === 'cur') H.cursor(d.i, d.c);
         else if (d.t === 'stamp') H.stamp(d.i, d.s);
         else if (d.t === 'reject') { const h = H; leave(); h.error(d.why) }
@@ -152,7 +154,7 @@
     if (!isHost) return;
     // CPU(base.cpuN 人)は人のあとのネットの番号に入る。CPU の行動はホストが代わりに送る
     players = players.filter(p => p.on); const nc = Math.max(0, Math.min(MAXP - players.length, base.cpuN | 0)); if (players.length + nc < 2) return;
-    started = true; hashes = {};
+    started = true; hashes = {}; seq = 0;
     const nm = names().concat([...Array(nc).keys()].map(k => 'CPU' + (k + 1)));
     players.forEach((p, i) => {
       const cfg = Object.assign({}, base, { N: players.length + nc, cpuN: nc, names: nm, me: i, net: 1 });
@@ -165,6 +167,8 @@
   function stamp(st) { if (isHost) bcast({ t: 'stamp', i: 0, s: st }); else send(toHost, { t: 'stamp', s: st }) }
   // 落下が終わったときの盤面。ホストは自分の盤面の中身 st も配り、ゲストは結果が違えばそれにそろえる(main.js の netH.sync)
   function hash(ph, h, h0, st) { if (isHost) { bcast({ t: 'sync', ph, h, h0, s: st }); hostHash(0, ph, h, h0) } else send(toHost, { t: 'hash', ph, h, h0 }) }
+  // 行動 q を適用したあとのホストの状態全体(ハッシュ h と中身 st)。ゲストは自分の結果と比べ、違えばそろえる(main.js の chkFix)
+  function chk(q, h, st) { if (isHost) bcast({ t: 'chk', q, h, s: st }) }
   // ずれたゲストが、自分の中身をホストへ送る(調べる用)
   function diag(d) { if (!isHost) send(toHost, { t: 'diag', d }) }
   function leave() {
@@ -172,7 +176,7 @@
     try { if (toHost) toHost.close() } catch (e) { }
     players.forEach(p => { try { if (p.conn) p.conn.close() } catch (e) { } });
     try { if (peer) peer.destroy() } catch (e) { }
-    peer = null; toHost = null; players = []; isHost = false; started = false; hashes = {};
+    peer = null; toHost = null; players = []; isHost = false; started = false; hashes = {}; seq = 0;
   }
-  window.NET = { ver: '', join, start, send: act, hash, diag, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
+  window.NET = { ver: '', join, start, send: act, hash, chk, diag, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
 })();

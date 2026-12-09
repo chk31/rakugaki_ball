@@ -73,10 +73,11 @@ test('2人で部屋に入り、1試合の結果が両方で一致する', async 
     if (r.every((x) => x === 'done')) break;
     await A.waitForTimeout(50);
   }
-  const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hash: window.__lab.hashOf(window.__lab.world), tally: window.__lab.world.tally.slice(0, 2), n: window.__lab.world.pieces.length }))));
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hash: window.__lab.hashOf(window.__lab.world), tally: window.__lab.world.tally.slice(0, 2), n: window.__lab.world.pieces.length, sh: window.__lab.syncHash(window.__lab.world), fixed: window.__lab.match.fixed | 0 }))));
   expect(res[0].done).toBe(true);
   expect(res[0].tally[0] + res[0].tally[1]).toBeGreaterThan(0);
   expect(res[1]).toEqual(res[0]);
+  expect(res[1].fixed).toBe(0);   // 普段の試合では、行動ごとの照合で直すことは起きない
   // 同時配置の公開結果:1回目は被って2人ともなし、2回目は2人とも置けた(両方で同じ)
   const rv = await Promise.all([A, B].map((p) => p.evaluate(() => window.__lab.match.reveals)));
   expect(rv[1]).toEqual(rv[0]);
@@ -122,11 +123,12 @@ test('オンラインに CPU を入れられる:人2人+CPU1人の試合が最�
     if (r.every((x) => x === 'done')) break;
     await A.waitForTimeout(50);
   }
-  const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab, cs = L.match.cpu.indexOf(true); return { done: L.match.done, hash: L.hashOf(L.world), tally: L.world.tally.slice(0, 3), cpuLines: L.world.pieces.filter((q) => q.owner === cs && q.kind === 'line').length, cpuPut: Object.values(L.match.reveals).some((v) => [v, ...(v.more || [])].some((x) => x.put.includes(cs))) }; })));
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab, cs = L.match.cpu.indexOf(true); return { done: L.match.done, hash: L.hashOf(L.world), tally: L.world.tally.slice(0, 3), cpuLines: L.world.pieces.filter((q) => q.owner === cs && q.kind === 'line').length, cpuPut: Object.values(L.match.reveals).some((v) => [v, ...(v.more || [])].some((x) => x.put.includes(cs))), sh: L.syncHash(L.world), fixed: L.match.fixed | 0 }; })));
   expect(res[0].done).toBe(true);
   expect(res[1]).toEqual(res[0]);
   expect(res[0].cpuLines).toBeGreaterThan(0);
   expect(res[0].cpuPut).toBe(true);
+  expect(res[1].fixed).toBe(0);
 });
 
 test('ホストと版が違う人は部屋に入れない(同期ずれを防ぐ)', async ({ browser }) => {
@@ -172,34 +174,37 @@ for (const [code, cpu, flow] of [['7371', 0, 'g2b4l2b4g1b5']]) test(`詳細ル�
   expect(cfg[1]).toEqual(cfg[0]);
   const t0 = Date.now();
   while (Date.now() - t0 < 280_000) { const r = await Promise.all([A, B].map(stepAll)); if (r.every((x) => x === 'done')) break; await A.waitForTimeout(40); }
-  const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hl: window.__hl, tally: window.__lab.world.tally.slice(0, 3) }))));
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hl: window.__hl, tally: window.__lab.world.tally.slice(0, 3), sh: window.__lab.syncHash(window.__lab.world), fixed: window.__lab.match.fixed | 0 }))));
   expect(res[0].done).toBe(true);
   expect(res[1]).toEqual(res[0]);
+  expect(res[1].fixed).toBe(0);
 });
 
-test('落下の結果が端末ごとにずれても、ゲストはホストの結果にそろえる(点数が違ったままにならない)', async ({ browser }) => {
+test('盤面が端末ごとにずれても、ゲストは次の行動でホストの状態にそろえる(点数が違ったままにならない)', async ({ browser }) => {
   test.setTimeout(180_000);
   const A = await open(browser, 'ホスト', '7381'), B = await open(browser, 'ゲスト', '7381');
   await expect(A.locator('#lCount')).toHaveText(/^2人/);
   await A.evaluate(() => { Object.assign(window.__lab.ui.rule, { flow: 'l1b4l1b4', coins: 0, tsec: 30 }); });
-  // ゲストだけ、1回目の落下のあとに盤面をわざと壊す(点を足し、線を少し動かす)
-  await B.evaluate(() => { const o = window.NET.hash; let n = 0; window.NET.hash = (...a) => { o(...a); if (n++) return; const w = window.__lab.world; w.tally[1] += 5; const l = w.pieces.find((p) => p.kind === 'line'); if (l) l.pts = l.pts.map((q) => [q[0] + 4, q[1] - 3]); window.__lab.changed(); }; });
+  // ゲストだけ、1回目の落下のあとに盤面をわざと壊す(点を足し、線を少し動かし、通し番号を進める)
+  await B.evaluate(() => { const o = window.NET.hash; let n = 0; window.NET.hash = (...a) => { o(...a); if (n++) return; const w = window.__lab.world; w.tally[1] += 5; const l = w.pieces.find((p) => p.kind === 'line'); if (l) l.pts = l.pts.map((q) => [q[0] + 4, q[1] - 3]); w.nextId += 7; window.__lab.changed(); }; });
   await A.click('#lStart');
   for (const p of [A, B]) await p.waitForFunction(() => window.__lab.match && window.__lab.match.net, null, { timeout: 15000 });
   for (const p of [A, B]) await p.evaluate(() => { window.__lab.ui.speed = 0; });
   const t0 = Date.now();
   while (Date.now() - t0 < 150_000) { const r = await Promise.all([A, B].map(stepAll)); if (r.every((x) => x === 'done')) break; await A.waitForTimeout(40); }
-  const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab; return { done: L.match.done, h: L.hashOf(L.world), tally: L.world.tally.slice(0, 2), fixed: L.match.fixed | 0 }; })));
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab; return { done: L.match.done, h: L.hashOf(L.world), sh: L.syncHash(L.world), tally: L.world.tally.slice(0, 2), fixed: L.match.fixed | 0 }; })));
   expect(res[0].done).toBe(true);
   expect(res[1].h).toBe(res[0].h);
+  expect(res[1].sh).toBe(res[0].sh);
   expect(res[1].tally).toEqual(res[0].tally);
   expect(res[0].fixed).toBe(0);
   expect(res[1].fixed).toBe(1);
-  // ホストには、どこが違ったかが届く(落とす前から違う:点と、動かした線)
+  // ホストには、どこが違ったかが届く(次の行動のあと:点・通し番号・動かした線)。落下まで持ち越さない
   const dg = await A.evaluate(() => (window.__syncDiag || []).map((d) => d.msg));
   expect(dg.length).toBe(1);
-  expect(dg[0]).toContain('落とす前から違う');
+  expect(dg[0]).toContain('行動');
   expect(dg[0]).toContain('点');
+  expect(dg[0]).toContain('nextId');
   expect(dg[0]).toMatch(/違う \d+ line\(pts/);
   // 両方のログに、同期ずれの中身が残る
   for (const p of [A, B]) await p.evaluate(() => { document.getElementById('menuB').click(); document.querySelector('#wtabs [data-s="log"]').click(); });

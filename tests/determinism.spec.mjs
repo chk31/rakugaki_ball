@@ -27,7 +27,7 @@ test('各ショットの結果とハッシュが基準値と一致する', async
 // list の要素は makePiece の引数(w を除く)、または ['line', 折れ線, 持ち主]
 const dropOn = (list, x) => {
   const L = window.__lab, w = L.newWorld(2);
-  for (const a of list) w.pieces.push(a[0] === 'line' ? L.makeLine(w, L.strokeOf(a[1]), a[2] || 0) : L.makePiece(w, ...a));
+  for (const a of list) L.put(w, a[0] === 'line' ? L.makeLine(w, L.strokeOf(a[1]), a[2] || 0) : L.makePiece(w, ...a));
   L.addBall(w, x, 40, 0, 0);
   const ev = new Set(); const xs = []; let n = 0, blast = 0, fires = 0, outX = null, tunN = 0;
   while (w.balls.length && n < 4000) { L.tick(w); n++; if (w.balls[0]) xs.push(w.balls[0].x); for (const e of w.ev) { ev.add(e.t); if (e.t === 'canFire') fires++; if (e.t === 'blast' && fires === 1) blast++; if (e.t === 'tunOut') outX = e.x; if (e.t === 'tunIn') tunN++; } w.ev.length = 0; }
@@ -94,7 +94,7 @@ test('爆発で線を壊した玉は得点が×2(設定の倍率)。1で無効',
 test('線どうしは重ねてよいが、線とギミック・ギミックどうしは重ねられない。向きと位置は自由', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
-    w.pieces.push(L.makeLine(w, L.strokeOf([[100, 300], [300, 300]]), 0), L.makePiece(w, 'bumper', 0, 400, 300, 1));
+    L.put(w, L.makeLine(w, L.strokeOf([[100, 300], [300, 300]]), 0), L.makePiece(w, 'bumper', 0, 400, 300, 1));
     const v = (p) => L.validate(w, p);
     const fp = (a) => L.fpOf(L.makePiece(T, 'gate', a, 271, 333, 0))[0].map((z) => Math.round(z));
     return {
@@ -285,7 +285,7 @@ test('トンネルは向き・形の制限なしで、なぞった長さだけ�
     const L = window.__lab, w = L.newWorld(2), T = { nextId: -1 };
     const v = (k, a, x, y, ex) => L.validate(w, L.makePiece(T, k, a, x, y, 0, ex));
     const t = (pts) => v('tunnel', 0, pts[0][0], pts[0][1], { pts: L.strokeOf(pts) });
-    const w2 = L.newWorld(2); w2.pieces.push(L.makePiece(w2, 'tunnel', 0, 270, 400, 0, { pts: L.strokeOf([[270, 400], [270, 520]]) }));
+    const w2 = L.newWorld(2); L.put(w2, L.makePiece(w2, 'tunnel', 0, 270, 400, 0, { pts: L.strokeOf([[270, 400], [270, 520]]) }));
     L.addBall(w2, 270, 430, 0, -400); const ev = []; for (let i = 0; i < 10; i++) { L.tick(w2); ev.push(...w2.ev.map((e) => e.t)); w2.ev.length = 0; }
     return {
       up: t([[200, 500], [260, 450], [300, 300]]), side: t([[120, 300], [340, 300]]), curve: t([[150, 200], [220, 240], [150, 290], [220, 330]]),
@@ -303,7 +303,7 @@ test('トンネルは向き・形の制限なしで、なぞった長さだけ�
 test('×3の玉:バンパーの得点にも倍率が効き、やり直しゴールで打ち直しても倍率を保つ', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab;
-    const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'gate', 0, 270, 150, 0), L.makePiece(w, 'bumper', 0, 270, 300, 1));
+    const w = L.newWorld(2); L.put(w, L.makePiece(w, 'gate', 0, 270, 150, 0), L.makePiece(w, 'bumper', 0, 270, 300, 1));
     L.addBall(w, 275, 40, 0, 0);
     let bump = null, n = 0; while (w.balls.length && n < 3000) { L.tick(w); n++; for (const e of w.ev) if (e.t === 'score') bump = e.v; w.ev.length = 0; }
     const w2 = L.newWorld(2), b = L.addBall(w2, 20, 700, -50, 200); b.val = 3;
@@ -561,7 +561,7 @@ test('ゴールの並び:左から何番目のゴールが誰のものかを変�
 
 test('バンパー:やり直しゴールから打ち直した玉は、同じバンパーでもう一度点が入る(打ち直す前は1回だけ)', async ({ page }) => {
   const r = await page.evaluate(() => {
-    const L = window.__lab, w = L.newWorld(2), p = L.makePiece(w, 'bumper', 0, 270, 400, 1, null); w.pieces.push(p);
+    const L = window.__lab, w = L.newWorld(2), p = L.makePiece(w, 'bumper', 0, 270, 400, 1, null); L.put(w, p);
     const b = L.addBall(w, 270, 340, 0, 300);
     // 玉をバンパーの真上に戻して落とし、バンパーの得点(score の出来事)を数える
     const drop = () => { b.dead = null; if (!w.balls.includes(b)) w.balls.push(b); b.x = 270; b.y = 340; b.vx = 0; b.vy = 300; let n = 0, k = 0; while (n < 60) { L.tick(w); for (const e of w.ev) if (e.t === 'score') k++; w.ev.length = 0; n++; } return k; };
@@ -603,18 +603,18 @@ test('新しいギミック:送風機は帯の中の玉を押す・分裂ゲー�
     const L = window.__lab, out = {};
     const run = (w, n) => { let k = 0; const ev = []; while (k < n && w.balls.length) { L.tick(w); for (const e of w.ev) ev.push(e.t); w.ev.length = 0; w.done.length = 0; k++; } return ev; };
     // 送風機(上向き=90)の帯の中に落とした玉は、送風機なしより上にいる
-    const yAt = (fan) => { const w = L.newWorld(2); if (fan) w.pieces.push(L.makePiece(w, 'fan', 90, 270, 600, 0)); const b = L.addBall(w, 270, 480, 0, 0); run(w, 20); return b.y; };
+    const yAt = (fan) => { const w = L.newWorld(2); if (fan) L.put(w, L.makePiece(w, 'fan', 90, 270, 600, 0)); const b = L.addBall(w, 270, 480, 0, 0); run(w, 20); return b.y; };
     out.fan = [yAt(true), yAt(false)];
     // 分裂ゲート(横向き)を通ると2つになり、点は同じ
-    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'split', 0, 270, 300, 0)); const b = L.addBall(w, 270, 260, 0, 200); b.val = 3; const ev = run(w, 10);
+    { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'split', 0, 270, 300, 0)); const b = L.addBall(w, 270, 260, 0, 200); b.val = 3; const ev = run(w, 10);
       out.split = [w.balls.length, w.balls.map((x) => x.val), ev.filter((t) => t === 'split').length, Math.sign(w.balls[0].vx) !== Math.sign(w.balls[1].vx)]; }
     // ブラックホール:中心へ吸い込まれた玉は、置いた人(席1)のゴールの真上に戻る
-    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'hole', 0, 270, 400, 1)); const b = L.addBall(w, 300, 370, 0, 0); let k = 0, at = null;
+    { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'hole', 0, 270, 400, 1)); const b = L.addBall(w, 300, 370, 0, 0); let k = 0, at = null;
       while (k < 120 && !at) { L.tick(w); if (w.ev.some((e) => e.t === 'hole')) at = [Math.round(b.x), Math.round(b.y), b.bh]; w.ev.length = 0; k++; }
       const gm = (() => { const s = L.gOwn ? [0, 1].find((i) => L.gOwn(w, i) === 1) : 1; return s; })();
       out.hole = { at, slot: gm }; }
     // コイン:触れた玉の点に+5、コインは消える。持ち主はだれでもない(-1)。プレイヤーは置けない
-    { const w = L.newWorld(2); const c = L.makePiece(w, 'coin', 0, 270, 300, 1); w.pieces.push(c); const b = L.addBall(w, 270, 250, 0, 200); run(w, 30);
+    { const w = L.newWorld(2); const c = L.makePiece(w, 'coin', 0, 270, 300, 1); L.put(w, c); const b = L.addBall(w, 270, 250, 0, 200); run(w, 30);
       out.coin = [c.owner, b.val, w.pieces.length]; }
     // 試合:種からコインを3枚(同じ種なら同じ位置)。コインを置く行動は受け付けない
     L.ui.coins = true; L.showHome(null);
@@ -640,7 +640,7 @@ test('どのギミックも描画でエラーを出さない', async ({ page }) 
   const kinds = await page.evaluate(() => {
     const L = window.__lab, w = L.world, ks = Object.keys(L.GIM);
     ks.forEach((k, i) => { const x = 90 + (i % 4) * 120, y = 220 + Math.floor(i / 4) * 200;
-      w.pieces.push(L.makePiece(w, k, 0, x, y, 0)); });
+      L.put(w, L.makePiece(w, k, 0, x, y, 0)); });
     L.changed(); return ks;
   });
   await page.waitForTimeout(600);
@@ -654,23 +654,23 @@ test('ギミック追加2:磁石・低重力・ピニャータ・鬼の首・一
     const run = (w, n, f) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); for (const e of w.ev) ev.push(e); w.ev.length = 0; w.done.length = 0; if (f) f(k); } return ev; };
     // 磁石:2点以上の玉は近づき、1点の玉は離れる(重力なしで比べる)
     const g0 = L.RS.g; L.RS.g = 0;
-    const magD = (val) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'magnet', 0, 270, 400, 0)); const b = L.addBall(w, 350, 400, 0, 0); b.val = val; run(w, 15); return Math.round(Math.abs(b.x - 270)); };
+    const magD = (val) => { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'magnet', 0, 270, 400, 0)); const b = L.addBall(w, 350, 400, 0, 0); b.val = val; run(w, 15); return Math.round(Math.abs(b.x - 270)); };
     out.mag = [magD(2), magD(1)];
     L.RS.g = g0;
     // 低重力:円の中では落ちるのが遅い
-    const fall = (on) => { const w = L.newWorld(2); if (on) w.pieces.push(L.makePiece(w, 'lowg', 0, 270, 400, 0)); const b = L.addBall(w, 270, 360, 0, 0); run(w, 20); return b.y; };
+    const fall = (on) => { const w = L.newWorld(2); if (on) L.put(w, L.makePiece(w, 'lowg', 0, 270, 400, 0)); const b = L.addBall(w, 270, 360, 0, 0); run(w, 20); return b.y; };
     out.lowg = [fall(true), fall(false)];
     // ピニャータ:10回当たると壊れて、玉8個とコイン3枚が出る
-    { const w = L.newWorld(2); const p = L.makePiece(w, 'pinata', 0, 270, 400, 0); w.pieces.push(p); p.hp = 10; L.addBall(w, 270, 340, 0, 300); const ev = run(w, 30);
+    { const w = L.newWorld(2); const p = L.makePiece(w, 'pinata', 0, 270, 400, 0); L.put(w, p); p.hp = 10; L.addBall(w, 270, 340, 0, 300); const ev = run(w, 30);
       out.pin = [ev.filter((e) => e.t === 'pinata').length, w.pieces.filter((q) => q.kind === 'coin').length, w.pieces.some((q) => q.kind === 'pinata'), w.balls.length >= 8]; }
     // 鬼の首(右向き):火を吹いている間に火の中へ入った玉は消える。吹いていない間は消えない
-    const oni = (t0) => { const w = L.newWorld(2); w.tick = t0; w.pieces.push(L.makePiece(w, 'oni', 0, 200, 400, 0)); const b = L.addBall(w, 280, 395, 0, -60); const ev = run(w, 3); return ev.some((e) => e.t === 'vanish' && e.why === 'fire'); };
+    const oni = (t0) => { const w = L.newWorld(2); w.tick = t0; L.put(w, L.makePiece(w, 'oni', 0, 200, 400, 0)); const b = L.addBall(w, 280, 395, 0, -60); const ev = run(w, 3); return ev.some((e) => e.t === 'vanish' && e.why === 'fire'); };
     out.oni = [oni(110), oni(0)];
     // 一方通行の柵(横向き a=0 は下向きに通れる):上から落ちる玉は通り抜け、下から上がる玉ははね返る
-    const ow = (y, vy) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'oneway', 0, 270, 400, 0)); const b = L.addBall(w, 270, y, 0, vy); const g1 = L.RS.g; L.RS.g = 0; run(w, 20); L.RS.g = g1; return Math.round(b.y); };
+    const ow = (y, vy) => { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'oneway', 0, 270, 400, 0)); const b = L.addBall(w, 270, y, 0, vy); const g1 = L.RS.g; L.RS.g = 0; run(w, 20); L.RS.g = g1; return Math.round(b.y); };
     out.ow = [ow(370, 300) > 400, ow(430, -300) > 400];
     // かくれ線:重なりの判定に入らない。玉が当たると見えるようになる(st.seen)
-    { const w = L.newWorld(2); const h = L.makePiece(w, 'hidden', 0, 220, 400, 0, { pts: L.strokeOf([[220, 400], [270, 410], [320, 400]]) }); w.pieces.push(h);
+    { const w = L.newWorld(2); const h = L.makePiece(w, 'hidden', 0, 220, 400, 0, { pts: L.strokeOf([[220, 400], [270, 410], [320, 400]]) }); L.put(w, h);
       const over = L.validate(w, L.makePiece(w, 'bumper', 0, 270, 400, 1)); const b = L.addBall(w, 270, 360, 0, 200); const ev = run(w, 20);
       out.hid = [over, h.st.seen, ev.some((e) => e.t === 'reveal'), b.vy < 0 || b.y < 400]; }
     return out;
@@ -705,7 +705,7 @@ test('かくれ線:試合中は置いた人にしか見えず、玉が当たる�
   const r = await page.evaluate(async () => {
     const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false;
     L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, cpuN: 1, simG: false });   // 席0が人、席1が CPU
-    const w = L.world, mine = L.makePiece(w, 'hidden', 0, 120, 300, 0, { pts: L.strokeOf([[120, 300], [180, 300]]) }), cpus = L.makePiece(w, 'hidden', 0, 370, 300, 1, { pts: L.strokeOf([[370, 300], [430, 330]]) }); w.pieces.push(mine, cpus); L.changed();
+    const w = L.world, mine = L.makePiece(w, 'hidden', 0, 120, 300, 0, { pts: L.strokeOf([[120, 300], [180, 300]]) }), cpus = L.makePiece(w, 'hidden', 0, 370, 300, 1, { pts: L.strokeOf([[370, 300], [430, 330]]) }); L.put(w, mine, cpus); L.changed();
     await new Promise((f) => setTimeout(f, 200));
     const seen0 = [L.sees(mine), L.sees(cpus)];
     const over = L.validate(w, L.makePiece(w, 'bumper', 0, 400, 300, 0));   // 相手のかくれ線に重ねても置ける
@@ -726,10 +726,10 @@ test('かくれ線はなぞって引く(長さの上限あり)・鬼の首の火
       const p = mk([[100, 300], [160, 340], [220, 300]]); out.hidShapes = L.GIM.hidden.shapes(p).length > 5; }
     // 鬼の首(右向き)が火を吹いている間、火の中の線とバンパーの耐久が減る。火の外は減らない
     { const w = L.newWorld(2); w.tick = 100; const oni = L.makePiece(w, 'oni', 0, 150, 400, 0), bp = L.makePiece(w, 'bumper', 0, 250, 400, 1), far = L.makePiece(w, 'bumper', 0, 250, 550, 1), ln = L.makeLine(w, L.strokeOf([[230, 380], [230, 420]]), 1);
-      w.pieces.push(oni, bp, far, ln); for (let k = 0; k < 30; k++) L.tick(w);
+      L.put(w, oni, bp, far, ln); for (let k = 0; k < 30; k++) L.tick(w);
       out.oni = [bp.hp < 100, far.hp, ln.hp.some((v) => v < 100)]; }
     // ブラックホール:中心に届かなくても、引力圏に1秒以上いれば吸い込む。回数を使い切った玉は引き寄せない
-    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'hole', 0, 270, 400, 0)); const g0 = L.RS.g; L.RS.g = 0;
+    { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'hole', 0, 270, 400, 0)); const g0 = L.RS.g; L.RS.g = 0;
       const b = L.addBall(w, 330, 400, 0, 0); b.bht = 0; let got = false; for (let k = 0; k < 90 && !got; k++) { L.tick(w); got = w.ev.some((e) => e.t === 'hole'); w.ev.length = 0; }
       const c = L.addBall(w, 330, 400, 0, 0); c.bh = 3; for (let k = 0; k < 20; k++) { L.tick(w); w.ev.length = 0; }
       L.RS.g = g0; out.hole = [got, Math.round(c.x)]; }
@@ -781,7 +781,7 @@ test('詳細ルール:持ち時間・コインの数・インク・トンネル�
 });
 
 test('線とトンネルは、ほかのギミックに重なる直前で止まり、そこまでで置ける', async ({ page }) => {
-  const setup = async (tool) => page.evaluate((t) => { const L = window.__lab; L.showHome(null); const w = L.world; w.pieces.length = 0; w.pieces.push(L.makePiece(w, 'bumper', 0, 300, 400, 1)); L.ui.tool = t; L.ui.tab = t === 'pen' ? 't' : 'g'; L.changed(); }, tool);
+  const setup = async (tool) => page.evaluate((t) => { const L = window.__lab; L.showHome(null); const w = L.world; w.pieces.length = 0; L.put(w, L.makePiece(w, 'bumper', 0, 300, 400, 1)); L.ui.tool = t; L.ui.tab = t === 'pen' ? 't' : 'g'; L.changed(); }, tool);
   const drag = async (pts) => {
     const sp = await page.evaluate((q) => q.map((z) => window.__lab.proj(z[0], z[1], 2.4)), pts);
     await page.mouse.move(sp[0][0], sp[0][1]); await page.mouse.down();
@@ -799,7 +799,7 @@ test('線とトンネルは、ほかのギミックに重なる直前で止ま�
   expect(line[0][1]).toBeLessThan(300 - 12);   // バンパーの手前で止まる
   expect(tun).toEqual([[true, true]]);
   // トンネルは線では止まらない:縦の線をまたいで、その先まで引ける(止めたことの文字も出さない)
-  await page.evaluate(() => { const L = window.__lab, w = L.world; w.pieces.length = 0; w.pieces.push(L.makeLine(w, L.strokeOf([[300, 200], [300, 450]]), 1)); L.ui.tool = 'tunnel'; L.ui.tab = 'g'; L.changed(); });
+  await page.evaluate(() => { const L = window.__lab, w = L.world; w.pieces.length = 0; L.put(w, L.makeLine(w, L.strokeOf([[300, 200], [300, 450]]), 1)); L.ui.tool = 'tunnel'; L.ui.tab = 'g'; L.changed(); });
   await drag([[150, 300], [250, 300], [420, 300]]);
   const t2 = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => p.st.x2));
   expect(t2.length).toBe(1); expect(t2[0]).toBeGreaterThan(330);
@@ -835,18 +835,18 @@ test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の
   const r = await page.evaluate(() => {
     const L = window.__lab, o = {};
     const run = (w, n) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; w.done.length = 0; } return ev; };
-    { const f = (on) => { const w = L.newWorld(2); if (on) w.pieces.push(L.makePiece(w, 'antig', 0, 270, 400, 0)); const b = L.addBall(w, 270, 340, 0, 0); run(w, 40); return b.y; }; o.antig = [f(true), f(false)]; }
-    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'ufo', 0, 270, 400, 1)); L.addBall(w, 270, 350, 0, 200); const ev = run(w, 400); const n = ev.filter((e) => e.t === 'ufo').map((e) => e.n); o.ufo = [n.length, n[0] >= 5 && n[0] <= 10, w.tally[1] === n[0], w.pieces.length]; }
-    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'drill', 0, 270, 300, 0)); const ln = L.makeLine(w, L.strokeOf([[200, 500], [340, 500]]), 1), far = L.makeLine(w, L.strokeOf([[60, 600], [150, 600]]), 1); w.pieces.push(ln, far);
+    { const f = (on) => { const w = L.newWorld(2); if (on) L.put(w, L.makePiece(w, 'antig', 0, 270, 400, 0)); const b = L.addBall(w, 270, 340, 0, 0); run(w, 40); return b.y; }; o.antig = [f(true), f(false)]; }
+    { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'ufo', 0, 270, 400, 1)); L.addBall(w, 270, 350, 0, 200); const ev = run(w, 400); const n = ev.filter((e) => e.t === 'ufo').map((e) => e.n); o.ufo = [n.length, n[0] >= 5 && n[0] <= 10, w.tally[1] === n[0], w.pieces.length]; }
+    { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'drill', 0, 270, 300, 0)); const ln = L.makeLine(w, L.strokeOf([[200, 500], [340, 500]]), 1), far = L.makeLine(w, L.strokeOf([[60, 600], [150, 600]]), 1); L.put(w, ln, far);
       L.addBall(w, 270, 250, 0, 200); run(w, 30); const mid = [w.pieces.some((q) => q.kind === 'drill'), ln.hp.every((v) => v > 0)];   // 当たってすぐは、まだ刃が線まで届かない
       let t = 0; while (L.inPlay(w) && t < 2000) { L.tick(w); w.ev.length = 0; w.done.length = 0; t++; }   // 玉がなくなっても、掘り終わるまで盤面は動く
       o.drill = [...mid, w.pieces.some((q) => q.kind === 'drill'), ln.hp.some((v) => v <= 0), ln.hp.some((v) => v > 0), far.hp.every((v) => v > 0), t > 60]; }
-    { const w = L.newWorld(2); const s = L.makePiece(w, 'seed', 0, 270, 400, 0); w.pieces.push(s); const sh = () => L.GIM.seed.shapes(s).length, n0 = sh(); for (let k = 0; k < 300; k++) L.tick(w); const n1 = sh(); for (let k = 0; k < 400; k++) L.tick(w);
+    { const w = L.newWorld(2); const s = L.makePiece(w, 'seed', 0, 270, 400, 0); L.put(w, s); const sh = () => L.GIM.seed.shapes(s).length, n0 = sh(); for (let k = 0; k < 300; k++) L.tick(w); const n1 = sh(); for (let k = 0; k < 400; k++) L.tick(w);
       const c = L.cloneWorld(w); c.pieces[0].st.vh[0] = -5;   // 複製の蔦を切っても元は切れない
       const b = L.addBall(w, 270, 300, 0, 0); run(w, 60); o.seed = [n0, n1 > 0 && n1 < s.st.seg.length, sh() >= s.st.seg.length - 2, s.st.vh[0] > 0, Math.min(...s.st.vh) < 20, b.y < 400]; }
-    { const g0 = L.RS.g; L.RS.g = 0; const pull = (v) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'hole', 0, 270, 400, 0)); const b = L.addBall(w, 350, 400, 0, 0); b.val = v; run(w, 6); return 350 - b.x; };
+    { const g0 = L.RS.g; L.RS.g = 0; const pull = (v) => { const w = L.newWorld(2); L.put(w, L.makePiece(w, 'hole', 0, 270, 400, 0)); const b = L.addBall(w, 350, 400, 0, 0); b.val = v; run(w, 6); return 350 - b.x; };
       const p1 = pull(1), p9 = pull(9);
-      const w = L.newWorld(2), h = L.makePiece(w, 'hole', 0, 270, 400, 0); w.pieces.push(h); const ln = L.makeLine(w, L.strokeOf([[200, 450], [340, 450]]), 1); w.pieces.push(ln); h.st.n = 49; L.addBall(w, 270, 380, 0, 0); const ev = run(w, 30); L.RS.g = g0;
+      const w = L.newWorld(2), h = L.makePiece(w, 'hole', 0, 270, 400, 0); L.put(w, h); const ln = L.makeLine(w, L.strokeOf([[200, 450], [340, 450]]), 1); L.put(w, ln); h.st.n = 49; L.addBall(w, 270, 380, 0, 0); const ev = run(w, 30); L.RS.g = g0;
       o.hole = [p9 > p1 * 2, ev.some((e) => e.t === 'bhBoom'), w.pieces.length]; }
     return o;
   });
@@ -865,7 +865,7 @@ test('6人まで遊べる:6人の試合が最後まで進み、盤面コード�
     const m = L.match, t0 = performance.now();
     while (!m.done && performance.now() - t0 < 60000) { const f = L.FLOW[m.ph]; if (f.k === 'drop') { if (!m.dropping) L.matchDrop(); } else L.matchPass(); await new Promise((f2) => setTimeout(f2, 30)); }
     const w = L.world, ord = m.order.length, tl = w.tally.length, sum = w.tally.reduce((a, b) => a + b, 0);
-    w.pieces.push(L.makePiece(w, 'bumper', 0, 200, 300, 5));
+    L.put(w, L.makePiece(w, 'bumper', 0, 200, 300, 5));
     const d = L.decode(L.encode(w)).w;
     const duel = L.cpuDuel(9, [0, 0, 0, 0, 0, 0], { pre: false, flow: 'l1b2', coins: 0 });
     return { done: m.done, ord, tl, sum, n: d.N, own: d.pieces[d.pieces.length - 1].owner, duel: duel.length };
@@ -882,14 +882,14 @@ test('大岩シューター:落下の始めと18秒ごとに大岩。大きく�
     const L = window.__lab, o = {};
     const run = (w, n) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; w.done.length = 0; } return ev; };
     { // 出す:ふつうの玉があるときだけ。1回目はすぐ、次は18秒(1080ティック)後
-      const w = L.newWorld(2), p = L.makePiece(w, 'rock', 30, 270, 200, 0); w.pieces.push(p);
+      const w = L.newWorld(2), p = L.makePiece(w, 'rock', 30, 270, 200, 0); L.put(w, p);
       L.tick(w); const n0 = w.balls.length;
       L.addBall(w, 80, 150, 0, 0); L.tick(w); const rk = w.balls.filter((b) => b.rock);
       p.st.t = 1080; L.tick(w); const n2 = w.balls.filter((b) => b.rock).length;
       o.spawn = [n0, rk.length, rk[0] && rk[0].r, rk[0] && rk[0].val, n2];
     }
     { // 線を大きく削る(玉の10倍)
-      const w = L.newWorld(2), ln = L.makeLine(w, L.strokeOf([[150, 400], [390, 400]]), 1); w.pieces.push(ln);
+      const w = L.newWorld(2), ln = L.makeLine(w, L.strokeOf([[150, 400], [390, 400]]), 1); L.put(w, ln);
       const b = L.addBall(w, 270, 300, 0, 200); Object.assign(b, { rock: 1, r: 20, m: 6, val: 0 });
       const ev = run(w, 400); o.dmg = [Math.min(...ln.hp), ev.some((e) => e.t === 'boom'), ev.some((e) => e.t === 'vanish' && e.why === 'rock')];
     }
@@ -912,7 +912,7 @@ test('大岩シューター:落下の始めと18秒ごとに大岩。大きく�
 test('α・Ζ:バンパーのようにはじくが点は入らない。同じ玉が自分の α → Ζ で50点。打ち直しで α は消え、近すぎる所には置けない', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, w = L.newWorld(2), o = {};
-    const pa = L.makePiece(w, 'alpha', 0, 200, 300, 0), pz = L.makePiece(w, 'zeta', 0, 400, 500, 0), qz = L.makePiece(w, 'zeta', 0, 300, 600, 1); w.pieces.push(pa, pz, qz);
+    const pa = L.makePiece(w, 'alpha', 0, 200, 300, 0), pz = L.makePiece(w, 'zeta', 0, 400, 500, 0), qz = L.makePiece(w, 'zeta', 0, 300, 600, 1); L.put(w, pa, pz, qz);
     const b = L.addBall(w, 0, 0, 0, 0);
     GIM.zeta.hit(w, b, pz); const t0 = w.tally[0];             // α の前に Ζ:なし
     GIM.alpha.hit(w, b, pa); GIM.zeta.hit(w, b, qz); const t1 = [w.tally[0], w.tally[1]];   // ほかの人の Ζ:なし
@@ -920,7 +920,7 @@ test('α・Ζ:バンパーのようにはじくが点は入らない。同じ玉
     GIM.alpha.hit(w, b, pa); refire(w, b); GIM.zeta.hit(w, b, pz); const t4 = w.tally[0];          // 打ち直しで α は消える
     o.pts = [t0, t1, t2, t3, t4];
     // はじく(バンパーと同じ速さ)けれど点は入らない
-    { const w2 = L.newWorld(2); w2.pieces.push(L.makePiece(w2, 'alpha', 0, 270, 400, 0)); const c = L.addBall(w2, 270, 370, 0, 100); let mv = 0; for (let k = 0; k < 20; k++) { L.tick(w2); w2.ev.length = 0; mv = Math.min(mv, c.vy); } o.bump = [mv < -300, w2.tally[0]]; }
+    { const w2 = L.newWorld(2); L.put(w2, L.makePiece(w2, 'alpha', 0, 270, 400, 0)); const c = L.addBall(w2, 270, 370, 0, 100); let mv = 0; for (let k = 0; k < 20; k++) { L.tick(w2); w2.ev.length = 0; mv = Math.min(mv, c.vy); } o.bump = [mv < -300, w2.tally[0]]; }
     o.near = [L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 260, 330, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'alpha', 0, 420, 420, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 260, 330, 1))];
     return o;
   });
@@ -946,4 +946,22 @@ test('メッセージのログ:エラーやお知らせが時刻つきでたま�
   await expect(log.locator('.lg').first()).toContainText('テスト用のエラー2');
   await page.click('#logClear');
   await expect(log).toContainText('まだありません');
+});
+
+test('置く前の確かめ(なぞり・選んだギミックの仮表示・CPU の先読み)は、盤面を少しも書き換えない', async ({ page }) => {
+  // 盤面を書き換えてよいのは行動の適用(applyAct)とシミュレーション(tick)だけ。ほかで書き換えると、その端末だけ盤面が変わってオンラインで同期ずれになる
+  await page.evaluate(() => { const L = window.__lab; L.showHome(null); const s = L.sampleBoard(2); L.world.pieces = s.pieces; L.world.nextId = s.nextId; L.changed(); });
+  const h0 = await page.evaluate(() => window.__lab.syncHash(window.__lab.world));
+  const kinds = await page.evaluate(() => Object.keys(window.__lab.GIM).filter((k) => !window.__lab.GIM[k].stage));
+  for (const k of kinds) {
+    await page.evaluate((t) => { const L = window.__lab; L.ui.tool = t; L.ui.tab = 'g'; L.changed(); }, k);
+    const sp = await page.evaluate(() => [[120, 250], [270, 330], [420, 420], [200, 560], [330, 620]].map((z) => window.__lab.proj(z[0], z[1], 2.4)));
+    for (const z of sp) { await page.mouse.move(z[0], z[1], { steps: 3 }); await page.waitForTimeout(20); }
+  }
+  // 線をなぞって途中でやめる(置かない)
+  await page.evaluate(() => { const L = window.__lab; L.ui.tool = 'pen'; L.ui.tab = 't'; L.changed(); });
+  expect(await page.evaluate(() => window.__lab.syncHash(window.__lab.world))).toBe(h0);
+  // CPU の先読み(線とギミック)に本物の盤面を渡しても変わらない
+  await page.evaluate(() => { const L = window.__lab; L.cpuThinkNow(L.world, 1, 0, 't'); L.cpuThinkNow(L.world, 0, 1, 'g'); });
+  expect(await page.evaluate(() => window.__lab.syncHash(window.__lab.world))).toBe(h0);
 });

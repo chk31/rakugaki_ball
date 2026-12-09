@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.18.6',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.19.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -33,8 +33,11 @@ const nameOf=k=>k==='line'?'線':GIM[k]?GIM[k].name:k;
 const A120=a=>((a|0)%120+120)%120;
 const dirOf=a=>R120[A120(a)];
 function initSt(kind,x,y,ex){const g=GIM[kind];return g.init?g.init(x,y,ex):{}}
-function makePiece(w,kind,a,x,y,owner,ex){x=Math.round(+x||0);y=Math.round(+y||0);if(GIM[kind].stage)owner=-1;return{id:w.nextId++,kind,a:GIM[kind].rot?A120(a):0,x,y,owner,st:initSt(kind,x,y,ex),hp:100}}
-function makeLine(w,pts,owner){return{id:w.nextId++,kind:'line',owner,pts:pts.map(q=>[Math.round(+q[0]||0),Math.round(+q[1]||0)]),hp:pts.slice(1).map(()=>RS.lineHp)}}
+/* 部品を作るだけ(番号は -1。盤面には足さない)。盤面に足すのは addPiece だけで、番号(通し番号 nextId)はそこで振る。
+   作ったけれど置かなかった部品が番号を進めることはない(下書き・なぞり確認・CPU の候補・置けなかった行動)。w は互換のために残している引数で、使わない */
+function addPiece(w,p){p.id=w.nextId++;w.pieces.push(p);return p}
+function makePiece(w,kind,a,x,y,owner,ex){x=Math.round(+x||0);y=Math.round(+y||0);if(GIM[kind].stage)owner=-1;return{id:-1,kind,a:GIM[kind].rot?A120(a):0,x,y,owner,st:initSt(kind,x,y,ex),hp:100}}
+function makeLine(w,pts,owner){return{id:-1,kind:'line',owner,pts:pts.map(q=>[Math.round(+q[0]||0),Math.round(+q[1]||0)]),hp:pts.slice(1).map(()=>RS.lineHp)}}
 function lenOf(pts){let s=0;for(let i=1;i<pts.length;i++){const dx=pts[i][0]-pts[i-1][0],dy=pts[i][1]-pts[i-1][1];s+=Math.sqrt(dx*dx+dy*dy)}return s}
 /* 引いた跡を SEGL ごとの点に並べ直す(線を引く操作と、サンプル・ランダムの盤面で共通)。lim はこの線に使える長さの残り */
 function strokeAdd(s,x,y,lim){
@@ -86,8 +89,11 @@ function dividerShapes(N){const a=[],e=SG()>0?1:0;for(let i=1-e;i<N+e;i++){const
 const gOwn=(w,s)=>w.go?w.go[s]:(s+w.shift)%w.N,gSlot=(w,seat)=>{for(let s=0;s<w.N;s++)if(gOwn(w,s)===seat)return s;return 0};
 const validPerm=(o,N)=>Array.isArray(o)&&o.length===N&&[...o].sort((a,b)=>a-b).every((v,i)=>v===i)?o.map(v=>v|0):null;
 function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:new Array(Math.max(4,N||2)).fill(0),ev:[],done:[],tick:0,shot:0,seed:12345,cs:null}}
-const copyPiece=p=>isLine(p)?{...p,pts:p.pts.map(q=>[q[0],q[1]]),hp:p.hp.slice()}:{...p,st:GIM[p.kind]&&GIM[p.kind].cp?GIM[p.kind].cp(p.st):{...p.st}};   // 状態の中に書き換わる配列があるギミックは cp で写す(蔦の耐久)   // トンネルの通り道 st.pts は置いたあと変わらないので共有してよい
-function cloneWorld(w){return{gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go,kinds:w.kinds,excl:w.excl,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
+/* 盤面の写し(CPU の先読み・検証用)。部品は中身まで丸ごと写す(ギミックの状態の中の配列も)。写した盤面をいじっても本物は変わらない
+   (浅い写しだと、状態の中の配列を書き換えるギミックを足したとき、先読みが本物の盤面を書き換えて端末ごとにずれる) */
+const dcopy=v=>Array.isArray(v)?v.map(dcopy):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).map(k=>[k,dcopy(v[k])])):v;
+const copyPiece=dcopy;
+function cloneWorld(w){return{gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
 function addBall(w,x,y,vx,vy){const b={id:w.nextId++,x,y,vx,vy,age:0,boom:0,hs:0,hx:new Float64Array(241),hy:new Float64Array(241),pt:[],ct:[],got:[],bg:[],val:1,held:0,proj:0,tun:null,tn:0,nc:0,brk:0,dead:null};w.balls.push(b);return b}
@@ -221,7 +227,8 @@ function runShot(w,step,dir,maxT){fire(w,step,dir);w.res=null;let n=0;while(inPl
 
 /* ---------------- placement ---------------- */
 // ゴールを塞ぐ配置の禁止(初期はなし)。オンラインではホストの設定を全員で使う
-let goalBlock=false;
+let goalBlock=false;   // ラボの設定。試合では盤面が持つ w.gb を使う(端末の設定に左右されない)
+const gbOf=w=>w.gb!=null?!!w.gb:goalBlock;
 /* part:トンネルの入口だけを置こうとしているとき(出口の条件は見ない) */
 function validate(w,c,part){
   const fp=fpOf(c);
@@ -230,7 +237,7 @@ function validate(w,c,part){
   for(const p of w.pieces){if(isLine(c)&&isLine(p))continue;if(blocks(c,p))return isLine(c)||isLine(p)?'線とギミックは重ねられません':'他のギミックと重なっています'}   /* 線どうしは重ねてよい */
   {const g=GIM[c.kind];if(g&&g.check){const e=g.check(c,part,w);if(e)return e}}
   if(w.excl&&!isLine(c)){if(banned(w,c.owner,c.kind))return'被ったギミックはもう置けません';for(const k of fp)for(const z of w.excl.c)if(capHit(k,z))return'被った場所(赤い所)には置けません'}
-  if(goalBlock&&!part){const bad=reach(w,c);if(bad.length)return`${bad.join('・')}のゴールが塞がります`}
+  if(gbOf(w)&&!part){const bad=reach(w,c);if(bad.length)return`${bad.join('・')}のゴールが塞がります`}
   return'';
 }
 const frac=v=>Math.abs(v-1/3)<.005?'1/3':Math.round(v*100)+'%'; // 割合の表示
@@ -259,10 +266,10 @@ function decode(str){str=str.trim();if(!str.startsWith('R1.'))throw new Error('R
   for(const q of o.p){if(!Array.isArray(q))continue;const ow=k=>Math.max(0,Math.min(o.N-1,k|0));
     if(q[0]==='line'){const pts=q[2];if(!Array.isArray(pts)||pts.length<2||pts.length>STROKE_MAX)continue;const p=makeLine(w,pts.map(z=>Array.isArray(z)?z:[0,0]),ow(q[1]));
       if(Array.isArray(q[3]))p.hp=p.hp.map((v,i)=>{const h=+q[3][i];return!isFinite(h)?v:h>0?Math.min(1000,h):-999});
-      if(!p.hp.some(v=>v>0)){w.nextId--;continue}
-      const fp=fpOf(p);if(fp.some(k=>!(k[1]>=GY0-5&&k[1]<=GYB+5))){w.nextId--;continue}w.pieces.push(p);continue}
+      if(!p.hp.some(v=>v>0))continue;
+      const fp=fpOf(p);if(fp.some(k=>!(k[1]>=GY0-5&&k[1]<=GYB+5)))continue;addPiece(w,p);continue}
     const[k,a,x,y,o2,hp,st]=q;if(!GIM[k])continue;const p=makePiece(w,k,a|0,x,y,ow(o2),st&&typeof st==='object'?st:null);p.hp=Math.max(1,Math.min(100,+hp||100));
-    w.pieces.push(p)}
+    addPiece(w,p)}
   return{w,aim:Array.isArray(o.a)?o.a:null,rs};
 }
 
@@ -293,9 +300,9 @@ function changed(){world.cs=null;ui.ver++;vcache.key='';ui.bulk=null;gcache.clea
 function sampleBoard(N){
   const w=newWorld(N);
   const LS=[[0,[[60,190],[130,215],[200,200]]],[1,[[330,200],[400,235],[480,215]]],[2,[[100,430],[170,470],[250,460]]],[3,[[300,480],[380,525],[470,505]]],[1,[[40,610],[120,650]]],[0,[[400,640],[500,600]]],[2,[[230,380],[330,395]]]];
-  for(const[ow,poly]of LS){const p=makeLine(w,strokeOf(poly),ow%N);if(!validate(w,p))w.pieces.push(p);else w.nextId--}
+  for(const[ow,poly]of LS){const p=makeLine(w,strokeOf(poly),ow%N);if(!validate(w,p))addPiece(w,p)}
   const G=[['bumper',15,270,320,3],['gate',0,420,330,2],['tunnel',0,240,255,1,{pts:strokeOf([[240,255],[205,300],[230,340],[262,360]])}],['cannon',0,200,560,3,{a:75}],['bumper',0,330,620,1]];
-  for(const[k,a,x,y,ow,ex]of G){const p=makePiece(w,k,a,x,y,ow%N,ex);if(!validate(w,p))w.pieces.push(p);else w.nextId--}
+  for(const[k,a,x,y,ow,ex]of G){const p=makePiece(w,k,a,x,y,ow%N,ex);if(!validate(w,p))addPiece(w,p)}
   w.pieces.filter(isLine).forEach((p,i)=>p.hp.forEach((v,j)=>{if((i+j)%4===0)p.hp[j]=40+((i*17+j*29)%50)}));
   return w;
 }
@@ -309,7 +316,7 @@ function randomInto(w,n,withG,R){
     else{let cx=30+R()*(W-60),cy=GY0+20+R()*(GYB-GY0-40),k=Math.floor(R()*16);const poly=[[cx,cy]];
       for(let j=0;j<3;j++){k=(k+Math.floor(R()*5)+14)%16;const L=30+R()*70,d=D16[k];[cx,cy]=clampPt(cx+d[0]*L,cy+d[1]*L);poly.push([cx,cy])}
       p=makeLine(w,strokeOf(poly),Math.floor(R()*w.N))}
-    if(!validate(w,p)){w.pieces.push(p);placed++}else w.nextId--}
+    if(!validate(w,p)){addPiece(w,p);placed++}}
   return placed;
 }
 
@@ -382,7 +389,7 @@ function drawFace(){
   // 線を引ける範囲は方眼ノート風(30px の目。真ん中の縦線が軸)
   c.strokeStyle='rgba(90,150,220,.22)';c.lineWidth=1.5;for(let x=W/2-30*12;x<=x1;x+=30){c.beginPath();c.moveTo(x,GY0);c.lineTo(x,GYB);c.stroke()}for(let y=GY0;y<=GYB;y+=30){c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke()}
   c.strokeStyle='rgba(255,95,158,.35)';c.lineWidth=3;c.setLineDash([10,8]);c.strokeRect(-EXW()*GY0/H,GY0,W+2*EXW()*GY0/H,GYB-GY0);c.setLineDash([]);
-  {const g=GIM[ui.tool];if(g&&g.face)g.face(c,x0,x1)}   // 選んでいるギミックの置けない範囲など
+  {const g=GIM[ui.tool];if(g&&g.face)g.face(c,x0,x1,world,ui.owner)}   // 選んでいるギミックの置けない範囲など
   if(world.excl&&match){c.save();c.lineCap='round';   // 同時配置で被った場所(置き直しでは置けない)
     for(const[pass,col,dw]of[[0,'rgba(255,70,100,.22)',0],[1,'rgba(230,40,80,.75)',1]])for(const z of world.excl.c){c.strokeStyle=col;c.fillStyle=col;
       if(pass){c.lineWidth=3;c.setLineDash([8,6]);c.beginPath();const dx=z[2]-z[0],dy=z[3]-z[1],l=Math.hypot(dx,dy);if(l<1)c.arc(z[0],z[1],z[4],0,7);else{const a=Math.atan2(dy,dx);c.arc(z[0],z[1],z[4],a+Math.PI/2,a+Math.PI*1.5);c.arc(z[2],z[3],z[4],a-Math.PI/2,a+Math.PI/2);c.closePath()}c.stroke();c.setLineDash([])}
@@ -396,7 +403,7 @@ function drawFace(){
   for(let s=0;s<world.N;s++){const o=gOwn(world,s),gx=goalX(world.N,s);c.fillStyle=PC[o];c.fillRect(gx,764,sw,H-764);c.fillStyle='rgba(255,255,255,.25)';c.fillRect(gx,764,sw,10);
     c.fillStyle='#fff';c.font='800 30px "M PLUS Rounded 1c",sans-serif';c.textAlign='center';c.textBaseline='middle';c.lineWidth=7;c.strokeStyle='#1d2550';const cx=gx+sw/2;c.font='800 20px "M PLUS Rounded 1c",sans-serif';c.lineWidth=6;const lab=match?pname(o):PN[o];let fs=20;c.font=`800 ${fs}px "M PLUS Rounded 1c",sans-serif`;while(fs>10&&c.measureText(lab).width>sw-14){fs--;c.font=`800 ${fs}px "M PLUS Rounded 1c",sans-serif`}c.strokeText(lab,cx,786);c.fillText(lab,cx,786);
     if(match&&match.done&&!match.lost&&winners().includes(o)){c.save();c.strokeStyle='#ffd23f';c.lineWidth=8;c.strokeRect(gx+5,768,sw-10,H-772);c.font='30px sans-serif';c.fillText('👑',gx+24,800);c.restore()}}
-  c.restore();scoreKey=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey():0)+'|'+!!(match&&match.done)+'|'+(match?exclKey(world):'');faceTex.needsUpdate=true;
+  c.restore();scoreKey=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey(world,ui.owner):0)+'|'+!!(match&&match.done)+'|'+(match?exclKey(world):'');faceTex.needsUpdate=true;
 }
 // 枠と裏板は台形。下辺の広さ(RS.flare)が変わったら作り直す
 let frameG=new THREE.Group(),boardFlare=null;boardG.add(frameG);
@@ -599,7 +606,7 @@ function endAll(){
   if(live.before){const t=[...world.tally];restoreSnap(live.before);world.tally=t}
   live=null;world.cs=null;ui.ver++;ui.bulk=null;gcache.clear();vcache.key='';drawBulk();refreshUI();
   if(match&&match.dropping){const ph=match.ph;
-    if(match.net){const h=hashOf(world);match.mine={ph,h,h0:match.h0,s0:match.s0,s1:stateOf(world),tr:match.tr||[]};window.NET.hash(ph,h,match.h0,match.host?match.mine.s1:null);if(match.host)(match.recs||(match.recs={}))[ph]=match.mine;if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
+    if(match.net){const h=syncHash(world);match.mine={ph,h,h0:match.h0,s0:match.s0,s1:stateOf(world),tr:match.tr||[]};window.NET.hash(ph,h,match.h0,match.host?fullOf(world):null);if(match.host)(match.recs||(match.recs={}))[ph]=match.mine;if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
     enterPhase(ph+1)}
 }
 function drawGhosts(){ghostG.clear();ui.ghosts.forEach((g,i)=>ghostG.add(thickLine(g.pts,new THREE.Color(g.col).getHex(),.25+.08*i)))}
@@ -655,7 +662,7 @@ addEventListener('unhandledrejection',e=>logMsg('エラー:'+((e.reason&&e.reaso
 function setHint(m){const el=$('hint');el.textContent=m;el.hidden=!m}
 let toastT=0;function setStatus(m,bad,soft){if(!bad||soft)return;logMsg(m,'bad');SFX.play('bad');const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},1800)}
 // 得点はゴールに描くので、得点・人数・ずらしが変わったときだけ盤面の絵を描き直す
-let scoreKey='';function syncScores(){const k=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey():0)+'|'+!!(match&&match.done)+'|'+(match?exclKey(world):'');if(k!==scoreKey)drawFace()}
+let scoreKey='';function syncScores(){const k=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey(world,ui.owner):0)+'|'+!!(match&&match.done)+'|'+(match?exclKey(world):'');if(k!==scoreKey)drawFace()}
 function buildParams(){$('params').innerHTML=PARAMS.map(([k,lab,unit,mn,mx,st])=>`<label class="rng"><span>${lab}</span><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}"><output data-o="${k}"></output></label>`).join('')}
 function syncParams(){PARAMS.forEach(([k,,unit,,,st])=>{const i=document.querySelector(`#params input[data-k="${k}"]`),o=document.querySelector(`#params output[data-o="${k}"]`);if(!i)return;i.value=RS[k];const dp=String(st).includes('.')?String(st).split('.')[1].length:0;o.textContent=(+RS[k]).toFixed(dp)+(unit||'');o.style.color=RS[k]!==RS0[k]?'var(--pink)':''})}
 const on2=(sel,f)=>document.querySelectorAll(sel).forEach(b=>b.classList.toggle('on',f(b.dataset.v)));
@@ -714,14 +721,13 @@ function dropN(ph){const k=FLOW.slice(0,ph).filter(f=>f.k==='drop').length,v=mat
 let lastWin=null; // 前の試合の勝者 {net,N,ids}。メニューに戻ると消える
 /* ステージのコイン:試合の種から n 枚を、重ならないように置く(全員で同じ位置) */
 function placeCoins(w,seed,n){for(let i=0,k=0;i<n&&k<n*40;k++){const x=80+Math.floor(rng(seed,17,k,1)*(W-160)),y=GY0+80+Math.floor(rng(seed,17,k,2)*(GYB-GY0-200));
-  const p=makePiece(w,'coin',0,x,y,-1);if(validate(w,p)){w.nextId--;continue}w.pieces.push(p);i++}}
+  const p=makePiece(w,'coin',0,x,y,-1);if(validate(w,p))continue;addPiece(w,p);i++}}
 function startMatch(N,cfg){
   if(live)return;
   cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
   if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)
-  if(cfg.gb!=null)goalBlock=!!cfg.gb;   // ゴールを塞ぐ配置の禁止(オンラインはホストの設定)
   setFlow(parseFlow(cfg.flow));   // 試合の流れ(指定がなければ標準)
-  world=newWorld(cfg.N);world.seed=cfg.wseed;if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
+  world=newWorld(cfg.N);world.seed=cfg.wseed;world.gb=cfg.gb!=null?!!cfg.gb:goalBlock;   /* ゴールを塞ぐ配置の禁止(オンラインはホストの設定)は盤面に持たせる */if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
   // オンラインの席(色と順番)は入った順ではなく、ホストが配る種 ord から並べ替える。seat[ネットの番号]=席。再戦のたびに引き直す
   const seat=[...Array(cfg.N).keys()];if(cfg.net&&cfg.ord!=null)for(let i=cfg.N-1;i>0;i--){const j=Math.floor(rng(cfg.ord,5,i,0)*(i+1));const t=seat[i];seat[i]=seat[j];seat[j]=t}
   const names=cfg.names?(()=>{const a=[];cfg.names.forEach((n,i)=>{a[seat[i]]=n});return a})():null;
@@ -768,8 +774,8 @@ function simApply(w,ps){
   ps.forEach((q,k)=>{
     if(bad.has(k)){clash.push(q);(gm[root(k)]||(gm[root(k)]=[])).push(q);return}
     const p=makePiece(w,q.a[0],q.a[1],q.a[2],q.a[3],q.s,q.a[4]);
-    if(validate(w,p)){w.nextId--;ng.push(q);return}   /* 単独では置けても、ほかの人のと合わせるとゴールが塞がる等 */
-    w.pieces.push(p);put.push(q)});
+    if(validate(w,p)){ng.push(q);return}   /* 単独では置けても、ほかの人のと合わせるとゴールが塞がる等 */
+    addPiece(w,p);put.push(q)});
   return{put,ng,clash,groups:Object.keys(gm).sort((a,b)=>a-b).map(k=>gm[k])}}
 /* 被ったあとの置き直しの条件:被った置き場所を EXCL_R だけ広げて除外し、組の中で使われたギミックは組の全員がもう置けない(重ねて増える) */
 function simExcl(w,groups){const o=w.excl||{c:[],ban:{}},c=o.c.slice(),ban={...o.ban};
@@ -813,12 +819,12 @@ function applyAct(a){
       if(a.p[0]!=='line'||!Array.isArray(a.p[1])||!a.p[1].length||a.p[1].length>40)return;const ls=[];let ink=0;
       for(const s of a.p[1]){if(!Array.isArray(s)||s.length<2||s.length>400)return;const p=makeLine({nextId:-1},s.map(q=>Array.isArray(q)?q:[0,0]),a.by);if(validate(world,p))return;ink+=lenOf(p.pts);ls.push(p.pts)}
       if(ink>RS.ink+.5)return;
-      let x=0;for(const pts of ls){const p=makeLine(world,pts,a.by);world.pieces.push(p);x=pts[0][0]}
+      let x=0;for(const pts of ls){addPiece(world,makeLine(null,pts,a.by));x=pts[0][0]}
       if(a.by===ui.owner)clearDraft();SFX.play('place',{x});changed();afterPlace()}
     else{const[kind,ang,x,y,ex]=a.p;if(!GIM[kind]||GIM[kind].stage||!playKinds(world).includes(kind))return;
-      const p=makePiece(world,kind,ang|0,x,y,a.by,ex);if(validate(world,p)||!gReady(p)){world.nextId--;return}
-      if(simPh()){world.nextId--;match.plans[a.by]=[kind,p.a,p.x,p.y,{...p.st}];afterPlan(a.by);refreshUI();return}
-      world.pieces.push(p);if(a.by===ui.owner){ui.pend=null;setHint('');ui.touchPrev=null}SFX.play('place',{x:isHid(p)?W/2:p.x});changed();afterPlace()}}
+      const p=makePiece(null,kind,ang|0,x,y,a.by,ex);if(validate(world,p)||!gReady(p))return;
+      if(simPh()){match.plans[a.by]=[kind,p.a,p.x,p.y,{...p.st}];afterPlan(a.by);refreshUI();return}
+      addPiece(world,p);if(a.by===ui.owner){ui.pend=null;setHint('');ui.touchPrev=null}SFX.play('place',{x:isHid(p)?W/2:p.x});changed();afterPlace()}}
   else if(a.k==='pass'){if(simPh()){match.plans[a.by]=null;afterPlan(a.by)}else{if(a.by===ui.owner)clearDraft();afterPlace()}}
   else if(a.k==='drop'){if(f.k!=='drop'||match.dropping||a.ph!==match.ph||(match.net&&!a.host))return;startDrop()}
   refreshUI();
@@ -826,7 +832,8 @@ function applyAct(a){
 // 届いた行動は、玉が落ちている間は待たせて順に適用する。ホストは抜けた人の番を自動でパスする
 function pumpActs(){
   if(!match||live)return;
-  while(match.acts.length&&!live&&match.hold==null){const a=match.acts.shift();try{applyAct(a)}catch(e){console.error(e);logMsg('行動の適用中のエラー:'+String(e&&e.stack||e).split('\n').slice(0,3).join(' ← '),'err');notice('⚠ 内部エラー(同期ずれの原因になります):'+(e&&e.message||e))}}   // 端末だけで起きたエラーは画面に出す(知らせてもらう用)
+  while(match&&match.acts.length&&!live&&match.hold==null&&match.wq==null){const a=match.acts.shift();try{applyAct(a)}catch(e){console.error(e);logMsg('行動の適用中のエラー:'+String(e&&e.stack||e).split('\n').slice(0,3).join(' ← '),'err');notice('⚠ 内部エラー(同期ずれの原因になります):'+(e&&e.message||e))}afterAct(a)}
+  if(!match)return;   // 端末だけで起きたエラーは画面に出す(知らせてもらう用)
   const ak=match.autoS||(match.autoS={});
   if(match.net&&window.NET.isHost&&simPh())for(let i=0;i<world.N;i++){const k=turnKey()+':'+i;if(match.gone[i]&&!planned(i)&&!ak[k]){ak[k]=1;window.NET.send({k:'pass',by:i,proxy:1,tk:turnKey()})}}
   if(match.net&&window.NET.isHost&&placePh()&&!simPh()&&match.gone[curPlayer()]){const k=match.ph+':'+match.turn;if(match.autoK!==k){match.autoK=k;window.NET.send({k:'pass',by:curPlayer(),proxy:1,tk:turnKey()})}}
@@ -968,7 +975,7 @@ function* cpuGen(base,seat,lvI,tyI,what,sk,nd,seeds){
   roads.sort((a,b)=>b.v-a.v||a.p.id-b.p.id||a.i-b.i);roads.length=Math.min(roads.length,30);
   const C={w:base,seat,Rn,hot,ohot,roads,gx:goalMid(base,seat),ty,lv},make=what==='t'?cpuLineCand:cpuGimCand,mut=what==='t'?cpuLineMut:cpuGimMut,seen=new Set(),sc=[];
   function* score(c){const ps=cpuBuild(base,what,c,seat);if(!ps)return;const key=JSON.stringify(c);if(seen.has(key))return;seen.add(key);
-    const wb=cloneWorld(base);for(const p of ps){p.id=wb.nextId++;wb.pieces.push(p)}const v=val(yield* cpuEvalG(wb,shots,bs,null));sc.push({v,c})}
+    const wb=cloneWorld(base);for(const p of ps)addPiece(wb,p);const v=val(yield* cpuEvalG(wb,shots,bs,null));sc.push({v,c})}
   if(seeds)for(const c of seeds)yield* score(c);
   const nc=seeds?sc.length+Math.ceil(lv.c/2):lv.c;
   for(let tries=0;sc.length<nc&&tries<lv.c*30;tries++){yield* score(make(C));if(!(tries&7))yield}
@@ -983,7 +990,7 @@ function* cpuFin(S,sim){
      同じ球だけで直し続けると、その球にだけ都合のよい形を選んでしまう(合わせ込み)ため */
   if(lv.top===1){const sh2=cpuShots(Rn,S.nS,S.bs,.5);
     b0+=val(yield* cpuEvalG(base,sh2,S.bs,null));
-    const top=sc.slice(0,3);for(const e of top){const wb=cloneWorld(base);for(const p of cpuBuild(base,what,e.c,seat)){p.id=wb.nextId++;wb.pieces.push(p)}e.v+=val(yield* cpuEvalG(wb,sh2,S.bs,null))}
+    const top=sc.slice(0,3);for(const e of top){const wb=cloneWorld(base);for(const p of cpuBuild(base,what,e.c,seat))addPiece(wb,p);e.v+=val(yield* cpuEvalG(wb,sh2,S.bs,null))}
     sc.length=top.length;sc.sort((a,b)=>b.v-a.v)}
   // 同時配置では、ほかの人と被りにくいよう、ときどき2番目を選ぶ(lv.alt の割合)
   const k=sim&&lv.top===1&&sc.length>1&&lv.alt&&Rn()<lv.alt?1:Math.floor(Rn()*Math.min(lv.top,sc.length)),pick=sc[k];
@@ -1066,7 +1073,7 @@ function cpuDuel0(seed,lvs,opt){
           const q=simApply(w,ps);if(!q.groups.length||rd>=SIM_REDO)break;simExcl(w,q.groups);const c=q.clash.map(x=>x.s);who=ord.filter(s=>c.includes(s))}}
       w.excl=undefined;continue}
     for(let turn=0;turn<ord.length*f.rounds;turn++){const s=ord[turn%ord.length],a=think(ph,turn,s,false);if(!a)continue;
-      if(f.what==='t')for(const pts of a[1])w.pieces.push(makeLine(w,pts,s));else w.pieces.push(makePiece(w,a[0],a[1],a[2],a[3],s,a[4]))}
+      if(f.what==='t')for(const pts of a[1])addPiece(w,makeLine(null,pts,s));else addPiece(w,makePiece(null,a[0],a[1],a[2],a[3],s,a[4]))}
   }
   return w.tally.slice(0,N);
 }
@@ -1074,7 +1081,7 @@ function cpuDuel0(seed,lvs,opt){
 const canDrop=()=>!match.net||match.host;
 function matchDrop(){if(!inMatch()||FLOW[match.ph].k!=='drop'||match.dropping||live||!canDrop())return;act({k:'drop',ph:match.ph,by:match.net?match.me:0})}
 function startDrop(){
-  match.dropping=true;cancelPend();if(match.net){match.h0=hashOf(world);match.s0=stateOf(world);match.tr=[]}   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
+  match.dropping=true;cancelPend();if(match.net){match.h0=syncHash(world);match.s0=stateOf(world);match.tr=[]}   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
   ensureLive();live.before=null;const n=dropN(match.ph),g=match.gap;
   // 落とす位置は試合の種から決める(同じ種なら同じ位置。行動ログからの再現にも使える)
   for(let i=0;i<n;i++)live.q.push({t:live.t+i*g,s:Math.min(32,Math.floor(rng(match.seed,match.ph,i,1)*33)),d:rng(match.seed,match.ph,i,2)<.5?-1:1});
@@ -1168,7 +1175,7 @@ function refreshUI(){
   $('legend').innerHTML=[...Array(world.N).keys()].map(i=>`<span style="--c:${PC[i]}">${PN[i]}</span>`).join('')+'<span style="--c:#3a3f5c">消滅</span>';
   $('seedTxt').textContent='シード '+world.seed;syncParams();
   syncScores();$('hashTxt').textContent='盤面ハッシュ #'+hashOf(world);
-  $('restore').checked=ui.restore;$('goalBlk').checked=goalBlock;$('undo').disabled=match?!ui.draft.length:!undoS.length;$('undo').hidden=mt&&!pen;$('redo').disabled=!redoS.length;
+  $('restore').checked=ui.restore;$('goalBlk').checked=gbOf(world);$('undo').disabled=match?!ui.draft.length:!undoS.length;$('undo').hidden=mt&&!pen;$('redo').disabled=!redoS.length;
   $('inkOk').hidden=!pen;$('inkOk').disabled=!ui.draft.length||!!live;
   const dropPh=inMatch()&&FLOW[match.ph].k==='drop';$('fabShoot').disabled=ui.bulkRunning;$('fabShoot').hidden=mt&&!(dropPh&&!match.dropping&&canDrop());$('fabShoot').textContent=match?(dropPh?`落とす!×${dropN(match.ph)}`:'撃つ!'):ui.rdOn?`撃つ!×${ui.rdN}`:'撃つ!';$('rdOn').checked=!!ui.rdOn;
   $('placeBtn').disabled=!(ui.touchPrev&&placing()&&GIM[ui.tool])||!!live;$('placeBtn').hidden=!(placing()&&GIM[ui.tool])||(mt&&!gimT);
@@ -1236,7 +1243,7 @@ $('resetTally').onclick=()=>{world.tally=world.tally.map(()=>0);refreshUI()};
 $('repair').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(isLine(p))p.hp=p.hp.map(v=>v>0?RS.lineHp:v);else p.hp=100});changed();setStatus('耐久を全回復しました(壊れた所は戻りません)')};
 $('clearAll').onclick=()=>{if(live)return;pushUndo();world.pieces=[];changed();setStatus('盤面を空にしました(取り消しで戻せます)')};
 $('sample').onclick=()=>{if(live)return;pushUndo();const s=sampleBoard(world.N);world.pieces=s.pieces;world.nextId=s.nextId;changed()};
-$('goalBlk').onchange=e=>{if(match&&match.net&&inMatch()){e.target.checked=goalBlock;return setStatus('オンライン対戦中は変えられません',true)}goalBlock=e.target.checked;changed()};
+$('goalBlk').onchange=e=>{if(match&&match.net&&inMatch()){e.target.checked=gbOf(world);return setStatus('オンライン対戦中は変えられません',true)}goalBlock=e.target.checked;if(world.gb!=null)world.gb=goalBlock;changed()};
 $('rndSeg').onclick=e=>{const v=+e.target.dataset.v;if(v){ui.rndN=v;refreshUI()}};
 $('rndB').onclick=()=>{if(live)return;pushUndo();world.pieces=[];const n=randomInto(world,ui.rndN,$('rndG').checked,Math.random);changed();setStatus(`ランダムに${n}個置きました(取り消しで戻せます)`)};
 // 試合で線を引いている間の取り消しは、最後に引いた1本を消す(確定前の下書きだけ)
@@ -1298,11 +1305,14 @@ const netH={
   // ホスト:ゲスト i の落下の結果が違った(ゲストの側でホストの結果にそろえる)。pre は落とす前の盤面から違っていたか
   desync(i,pre){if(!match||!match.net)return;const s=match.seat[i]??i;notice(`⚠ ${pname(s)}の端末で同期ずれ(${pre?'置いた盤面':'玉の動き'})。ホストの結果にそろえました`)},
   // ホスト:ずれたゲストの中身。自分の同じ落下の記録と比べ、何が違ったかを出す(window.__syncDiag にも残す)
-  diag(i,d){if(!match||!match.net||!d)return;const m=match.recs&&match.recs[d.ph];if(!m)return;const who=pname(match.seat[i]??i);
+  diag(i,d){if(!match||!match.net||!d)return;if(d.q!=null){const who=pname(match.seat[i]??i),msg='行動'+d.q+'のあとに違った:'+(d.msg||'?');(window.__syncDiag||(window.__syncDiag=[])).push({who,q:d.q,msg});logMsg(`同期ずれの中身(${who}・${msg})`,'err');notice(`⚠ ${who}の端末のずれ:${msg}`);return}
+    const m=match.recs&&match.recs[d.ph];if(!m)return;const who=pname(match.seat[i]??i);
     let msg;if(d.h0!==m.h0){const df=stDiff(d.s0,m.s0);msg='落とす前から違う:'+(df.slice(0,3).join('、')||'?')}
     else{let k=0;while(k<m.tr.length&&k<d.tr.length&&m.tr[k]===d.tr[k])k++;msg='落下の '+(k*.5).toFixed(1)+'秒目から玉の動きが違う';if(k>=m.tr.length||k>=d.tr.length)msg+='(記録の長さ '+m.tr.length+'/'+d.tr.length+')'}
     (window.__syncDiag||(window.__syncDiag=[])).push({who,ph:d.ph,msg,guest:d,host:m});{const df=stDiff(d.s1,m.s1);console.warn('同期ずれの調べ:',who,'落下',d.ph,msg,df);logMsg(`同期ずれの中身(${who}・落下${d.ph}):落とす前 ${stDiff(d.s0,m.s0).join(' / ')||'同じ'} | 落下後 ${df.join(' / ')||'同じ'}`,'err')}
     notice(`⚠ ${who}の端末のずれ:${msg}`)},
+  // ゲスト:ホストの行動ごとの状態。待っている行動の分なら比べる
+  chk(q,h,st){if(!match||!match.net||match.host)return;(match.ck||(match.ck={}))[q]={h,s:st};if(match.wq===q)chkFix()},
   // ゲスト:ホストの落下の結果。まだ自分の落下が終わっていなければ、終わったときに比べる
   sync(ph,h,h0,st){if(!match||!match.net||match.host)return;(match.hs||(match.hs={}))[ph]={h,h0,s:st};
     if(match.hold===ph){const r=syncFix(ph);if(r){match.hold=null;if(r===2)enterPhase(match.ph)}}}   // そろえたあとの盤面で今の段階を始め直す(手番の順や置けるギミックをそろえる)
@@ -1310,17 +1320,43 @@ const netH={
 /* ---- 同期ずれの手当て(オンライン) ----
    落下が終わるたびにホストが盤面の中身(stateOf)を配る。ゲストは自分の結果のハッシュと比べ、違っていればホストの中身に置き換える。
    ホストの中身は次の段階の行動より先に届く(ホストが配る順)。ゲストは届くまで次の行動を適用しない(match.hold)ので、置き換えても行動は失われない */
-const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return JSON.parse(JSON.stringify(q))}),n:w.nextId,t:w.tally.slice(),k:w.tick,gc:w.gc?w.gc.slice():null});
+const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return JSON.parse(JSON.stringify(q))}),n:w.nextId,t:w.tally.slice(),k:w.tick,gc:w.gc?w.gc.slice():null,x:w.excl?JSON.parse(JSON.stringify(w.excl)):null});
+/* 状態全体(オンラインの照合用)。hashOf(golden 用)に入らない通し番号・ティック数・閉じたゴール・被った場所・ゴールを塞ぐ禁止・試合の進み(段階・手番・同時配置の中身)まで入れる。
+   同時配置の中身 plans は「未提出(undefined)」と「パス(null)」を区別したいので 0 / 1 / [中身] に直す */
+const progOf=()=>match?{ph:match.ph,tn:match.turn,o:match.order.slice(),rk:match.rk|0,rd:match.round|0,re:match.redo|0,pl:Array.from({length:world.N},(_,i)=>{const v=match.plans[i];return v===undefined?0:v===null?1:[JSON.parse(JSON.stringify(v))]})}:null;
+const fullOf=w=>({s:stateOf(w),N:w.N,sh:w.shift,sd:w.seed,go:w.go||null,ks:w.kinds||null,gb:gbOf(w)?1:0,rs:rsList(),fl:FLOW,m:progOf()});
+// キーを並べ替えて文字にする(作られた順に左右されない)。配列の穴は null
+const canon=v=>Array.isArray(v)?'['+Array.from(v,canon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).filter(k=>v[k]!==undefined).sort().map(k=>JSON.stringify(k)+':'+canon(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
+const fnv=t=>{let h=0x811c9dc5;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')};
+const syncHash=w=>fnv(canon(fullOf(w)));
+// ホストの状態全体 f で、こちらの盤面と試合の進みを置き換える
+function applyFull(f){const s=f.s;
+  world.pieces=s.p;world.nextId=s.n;world.tally=s.t;world.tick=s.k;world.gc=s.gc||undefined;world.excl=s.x||undefined;world.gb=!!f.gb;world.balls=[];world.cs=null;
+  if(Array.isArray(f.rs))PARAMS.forEach((p,i)=>{const v=+f.rs[i];if(isFinite(v))RS[p[0]]=v});
+  if(f.m&&canon(f.m)!==canon(progOf())){const m=f.m;Object.assign(match,{ph:m.ph,turn:m.tn,order:m.o,rk:m.rk,round:m.rd,redo:m.re,dropping:false,plans:m.pl.map(v=>v===0?undefined:v===1?null:v[0])});
+    if(match.ph>=FLOW.length)enterPhase(match.ph);else if(FLOW[match.ph].k==='place')beginTurn();else ui.tool='aim'}
+  clearPieceObjs();changed();drawFace();ui.ghosts=[];drawGhosts();refreshUI()}
 // 落下 ph のホストの結果が届いていれば比べて、違えばそろえる。まだ届いていなければ 0、同じなら 1、そろえたら 2
 function syncFix(ph){const z=match.hs&&match.hs[ph],m=match.mine;if(!z||!m||m.ph!==ph)return 0;delete match.hs[ph];
   if(z.h!==m.h&&z.s){const pre=z.h0!==m.h0;
-    {const df=stDiff(m.s1,z.s);console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,df);logMsg(`同期ずれの中身(落下${ph}・${pre?'落とす前から':'落下中に'}違った。落下後のこちら/ホスト):${df.join(' / ')||'?'}`,'err')}
+    {const df=stDiff(m.s1,z.s.s);console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,df);logMsg(`同期ずれの中身(落下${ph}・${pre?'落とす前から':'落下中に'}違った。落下後のこちら/ホスト):${df.join(' / ')||'?'}`,'err')}
     window.NET.diag({ph,h0:m.h0,h:m.h,s0:m.s0,s1:m.s1,tr:m.tr});   // ホストで何が違ったかを調べられるよう、こちらの中身を送る
-    world.pieces=z.s.p;world.nextId=z.s.n;world.tally=z.s.t;world.tick=z.s.k;world.gc=z.s.gc||undefined;world.balls=[];world.cs=null;
-    clearPieceObjs();changed();drawFace();ui.ghosts=[];drawGhosts();
+    applyFull(z.s);
     match.fixed=(match.fixed||0)+1;
-    notice('⚠ 同期ずれ('+(pre?'置いた盤面':'玉の動き')+')があったので、ホストの結果にそろえました'+(hashOf(world)===z.h?'':'(そろえきれませんでした)'));return 2}
+    notice('⚠ 同期ずれ('+(pre?'置いた盤面':'玉の動き')+')があったので、ホストの結果にそろえました'+(syncHash(world)===z.h?'':'(そろえきれませんでした)'));return 2}
   return 1}
+/* 行動ごとの照合:ホストは行動(番号 q)を適用するたびに、状態全体のハッシュと中身を配る。ゲストは同じ行動を適用したら、ホストの分が届くまで次の行動を待ち(match.wq)、
+   違っていればその場でホストの状態にそろえる。置いた盤面のずれは、次の落下を待たずに1手で直る。落とす行動(drop)は落下の終わりの照合(syncFix)に任せる */
+function afterAct(a){if(!match||!match.net||a.q==null||a.k==='drop')return;const h=syncHash(world);
+  if(match.host){window.NET.chk(a.q,h,fullOf(world));return}
+  match.wq=a.q;match.wh=h;match.ws=stateOf(world);chkFix()}
+function chkFix(){const q=match.wq,z=match.ck&&match.ck[q];if(q==null||!z)return;delete match.ck[q];match.wq=null;
+  if(z.h===match.wh)return;
+  const df=stDiff(match.ws,z.s.s),pg=canon(z.s.m)!==canon(progOf()),msg=(df.slice(0,4).join('、')||'')+(pg?(df.length?'、':'')+'試合の進み':'');
+  console.warn('同期ずれ:行動',q,df);logMsg(`同期ずれの中身(行動${q}のあと。こちら/ホスト):${df.join(' / ')||''}${pg?' 試合の進みが違う':''}`,'err');
+  window.NET.diag({q,msg});
+  applyFull(z.s);match.fixed=(match.fixed||0)+1;
+  notice('⚠ 同期ずれ(置いた盤面)があったので、ホストの盤面にそろえました'+(syncHash(world)===z.h?'':'(そろえきれませんでした)'))}
 // 玉の様子のハッシュ(0.5秒ごと。同期ずれのとき、どこから分かれたかを見る)
 const ballSum=w=>{const t=JSON.stringify([w.balls.map(b=>[b.id,b.x,b.y,b.vx,b.vy]),w.tally]);let h=0x811c9dc5;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(36)};
 // 2つの盤面の中身 a(こちら)と b(ホスト)の違い(調べる用)
@@ -1402,7 +1438,7 @@ function tryPlace(x,y){if(live){setStatus('玉が落ち終わるまで置けま�
   if(isPathTool()&&!(ui.tpath&&ui.tpath.length>1)){setStatus(pathOf(ui.tool).short,true);return}
   const cd=candidate(x,y);
   if(match){ui.pend=null;ui.tpath=null;setHint('');ui.touchPrev=null;act({k:'place',by:ui.owner,tk:turnKey(),p:[cd.kind,cd.a,cd.x,cd.y,cd.st]});return}
-  pushUndo();cd.id=world.nextId++;world.pieces.push(cd);ui.pend=null;ui.tpath=null;setHint('');ui.touchPrev=null;changed();SFX.play('place',{x})}
+  pushUndo();addPiece(world,cd);ui.pend=null;ui.tpath=null;setHint('');ui.touchPrev=null;changed();SFX.play('place',{x})}
 const placing=()=>(ui.tool==='pen'||!!GIM[ui.tool])&&(!match||myTurn());
 /* 線を引く:押してからなぞった跡を SEGL ごとの点にする。試合では1回に引ける長さ(インク)まで。ラボではなぞり終えたらすぐ置く */
 const strokeLim=()=>match?Math.max(0,RS.ink-draftLen()):STROKE_MAX;
@@ -1419,7 +1455,7 @@ function stopAt(s,n,err){let k=s.pts.length;while(k>n&&err(s.pts.slice(0,k)))k--
 function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;if(q&&!s.stop){const[x,y]=clampPt(q.x,q.y),n=s.pts.length;strokeEnd(s,x,y,strokeLim());if(s.pts.length>n&&n>1&&validate(world,makeLine({nextId:-1},s.pts,ui.owner)))s.pts.length=n}   // 離した所の最後の点で置けなくなるなら、その点は足さない
   if(s.pts.length<2)return;const p=makeLine({nextId:-1},s.pts,ui.owner),m=validate(world,p);if(m){setStatus('引けません:'+m,true);return}
   if(match){if(!penPh()||!myTurn())return;ui.draft.push(p.pts);SFX.play('place',{x:p.pts[0][0]});refreshUI();return}
-  pushUndo();world.pieces.push(makeLine(world,p.pts,ui.owner));changed();SFX.play('place',{x:p.pts[0][0]})}
+  pushUndo();addPiece(world,makeLine(null,p.pts,ui.owner));changed();SFX.play('place',{x:p.pts[0][0]})}
 function setTouchPrev(x,y){ui.touchPrev={x,y}}
 renderer.domElement.addEventListener('pointerdown',e=>{if(!placing()||live)return;const q=toBoard(e);if(!q)return;
   if(ui.tool==='pen'){if(e.pointerType==='mouse'&&e.button!==0)return;if(q.y<GY0-40||q.y>GYB+40)return;startStroke(q);try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}return}
@@ -1619,5 +1655,5 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={exitMatch,inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});

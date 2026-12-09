@@ -14,7 +14,6 @@
      grab(w,b,p,cx,cy) 形に触れた玉をつかむなら true(はね返さない)
      hit(w,b,p,s)    形に当たったとき(得点など)。s は当たった形(区切りごとに耐久を持つものは s に印を付けておく)
      hurt(w,p,at)    爆発・火・ドリルなどの範囲のダメージを自分で受ける(at(x,y,太さ)=その点へのダメージ)。ないときは中心で受けて耐久が減る
-     cp(st)          複製するときの状態の写し方(状態の中に書き換わる配列があるとき)
      broke(w,p)      壊れたとき(耐久が0以下になったティックの終わり、取り除く前)。玉やギミックを足してよい
      pass(w,b,p)     通過の判定。毎サブステップ、玉ごとに盤面の配置順で呼ぶ。true を返すとそれ以降のギミックは見ない
      tick(w,p)       毎ティックの始め(配置順)
@@ -26,7 +25,8 @@
      intent(c)       置く操作 c={k,a,ca,x,y,p} → ex
      view(v)         3D の見た目。v={g,p,add,mat,ghost,base,ol,L,d,rz,cx,cy}(g はこのギミックの3Dのまとまり)(ol は輪郭線の指定。M(geo,mat,ol) に渡す)。毎フレームの更新関数を返す(なければ何もしない)
      aimView(obj,cd) 置く前に向きなどを見せる
-     face(c,x0,x1) / faceKey() そのギミックを選んでいる間、盤面の絵に描き足す(置けない範囲など)と、描き直すきっかけの値
+     face(c,x0,x1,w,me) / faceKey(w,me) そのギミックを選んでいる間、盤面の絵に描き足す(置けない範囲など)と、描き直すきっかけの値。
+                     w は盤面、me は置く人(大域の world・ui を見ずに、渡された物だけを見る)
      icon(c,st)      道具ボタンの絵(SVG の中身)。c は持ち主の色
      hint            自分の手番のひとこと(省略時は「○○:置く場所をタップ」)
      hitFx(p,e)      形に当たったときの音・演出(省略時はふつうの当たり音)
@@ -86,9 +86,9 @@ const AZ_PT=50,AZ_D=150;   // α→Ζ の順に同じ玉が触れたときの点
 // 同じ人のもう片方(α なら Ζ)が近すぎないか
 const azNear=(w,c,other)=>!!w&&w.pieces.some(q=>q.kind===other&&q.owner===c.owner&&(q.x-c.x)*(q.x-c.x)+(q.y-c.y)*(q.y-c.y)<AZ_D*AZ_D);
 // α・Ζ を選んでいる間、自分のもう片方のまわりの置けない円を描く
-function azFace(other){return(c)=>{if(typeof world==='undefined')return;for(const q of world.pieces){if(q.kind!==other||q.owner!==ui.owner)continue;
+function azFace(other){return(c,x0,x1,w,me)=>{if(!w)return;for(const q of w.pieces){if(q.kind!==other||q.owner!==me)continue;
   c.fillStyle='rgba(29,37,80,.10)';c.strokeStyle='rgba(29,37,80,.5)';c.lineWidth=3;c.setLineDash([10,7]);c.beginPath();c.arc(q.x,q.y,AZ_D,0,7);c.fill();c.stroke();c.setLineDash([])}}}
-const azKey=other=>()=>typeof world==='undefined'?'':world.pieces.filter(q=>q.kind===other&&q.owner===ui.owner).map(q=>q.x+','+q.y).join(';')+'|'+ui.owner;
+const azKey=other=>(w,me)=>!w?'':w.pieces.filter(q=>q.kind===other&&q.owner===me).map(q=>q.x+','+q.y).join(';')+'|'+me;
 // α・Ζ の見た目:バンパーの台に、文字の札
 function azView(ch,col){return({ol,p,add,mat,ghost,rz})=>{const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const s=textSprite(ch,col);s.scale.set(4.6,2.3,1);s.position.z=3;s.renderOrder=3;add(s);return()=>{const k=1+(p._f||0)*.35;s.scale.set(4.6*k,2.3*k,1)}}}
 /* トンネルの通り道の条件:向き・形の制限はなく、なぞった道のりの長さ(tunInk まで)だけ。
@@ -319,7 +319,7 @@ const GIM={
     shapes:p=>[C(p.x,p.y,PIN_R,{pid:p.id})],
     hit(w,b,p){p.hp-=PIN_HIT},
     broke(w,p){for(let k=0;k<PIN_B;k++){const d=R120[64+k*7],b=addBall(w,p.x+d[0]*(PIN_R*.5),p.y+d[1]*(PIN_R*.5),d[0]*PIN_V,d[1]*PIN_V);b.hs=0}
-      for(let k=0;k<PIN_C;k++){const d=R120[15+k*15],q=clampPt(p.x+d[0]*PIN_CR,p.y+d[1]*PIN_CR);w.pieces.push(makePiece(w,'coin',0,Math.round(q[0]),Math.round(q[1]),-1))}
+      for(let k=0;k<PIN_C;k++){const d=R120[15+k*15],q=clampPt(p.x+d[0]*PIN_CR,p.y+d[1]*PIN_CR);addPiece(w,makePiece(null,'coin',0,Math.round(q[0]),Math.round(q[1]),-1))}
       w.ev.push({t:'pinata',x:p.x,y:p.y})},
     view({ol,p,add,mat,ghost}){ // カラフルな星形の張りぼて(壊れかけると揺れる)
       const piv=add(new THREE.Group());piv.position.z=1.6;const cols=['#ff5fa2','#ffd23f','#5aa9e6','#7ee0c3','#ff8a1a'];
@@ -473,7 +473,6 @@ const GIM={
      蔦は線と同じ当たり判定で、区切りごとに耐久 VINE_HP(当たる・爆発・火・ドリルで減る)。種そのものには当たらない */
   seed:{name:'草の種',desc:'時間がたつにつれ、まわりにゆっくり蔦を伸ばす(ブラックホールと同じ大きさまで)。蔦は線と同じように玉をはね返すが、耐久は20しかない。',
     init(x,y,ex){const seg=vineGen(x,y),vh=ex&&Array.isArray(ex.vh)&&ex.vh.length===seg.length?ex.vh.map(v=>Math.min(VINE_HP,+v||0)):seg.map(()=>VINE_HP);return{g:ex&&ex.g>0?Math.min(VINE_GMAX,ex.g|0):0,seg,vh}},
-    cp:st=>({...st,vh:st.vh.slice()}),
     reset(p){p.st.g=0;p.st.vh=p.st.seg.map(()=>VINE_HP)},
     fp:p=>[[p.x,p.y,p.x,p.y,10]],
     tick(w,p){if(p.st.g<VINE_GMAX)p.st.g++},
