@@ -687,7 +687,7 @@ test('かくれ線はなぞって引く(長さの上限あり)・鬼の首の火
   expect(r.hole).toEqual([true, 330]);
 });
 
-test('アイテム図鑑:線とすべてのギミックに説明がある。試合でギミックを選ぶと説明のカードが出る', async ({ page }) => {
+test('アイテム図鑑:線とすべてのギミックに説明がある。試合でギミックを選ぶと手番の帯に説明が出る', async ({ page }) => {
   const r = await page.evaluate(async () => {
     const L = window.__lab, keys = Object.keys(L.GIM);
     const noDesc = keys.filter((k) => !L.GIM[k].desc);
@@ -696,16 +696,32 @@ test('アイテム図鑑:線とすべてのギミックに説明がある。試�
     L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, basic: true, simG: false });
     const m = L.match; while (m.ph === 0) L.matchPass();
     document.querySelector('#tools [data-t="cannon"]').click(); await new Promise((f) => setTimeout(f, 50));
-    const card = document.getElementById('gdesc'), shown = !card.hidden && card.textContent.includes('大砲');
+    const info = document.getElementById('mInfo'), shown = !info.hidden && info.textContent.includes(L.GIM.cannon.desc);
     document.getElementById('menuB').click(); document.querySelector('#wtabs [data-s="dex"]').click();
     const menu = document.querySelectorAll('#mDex .dexI').length, off = document.querySelectorAll('#mDex .dexI.off').length;
     const ui = L.ui; ui.coins = true; ui.simG = true;
-    return { noDesc, n: keys.length, home, shown, hiddenWithMenu: card.hidden, menu, off };
+    return { noDesc, n: keys.length, home, shown, menu, off };
   });
   expect(r.noDesc).toEqual([]);
   expect(r.home).toBe(r.n + 1);
   expect(r.menu).toBe(r.n + 1);
   expect(r.shown).toBe(true);
-  expect(r.hiddenWithMenu).toBe(true);
   expect(r.off).toBe(r.n - 4 - 1);   // 基本セットのみの試合:基本の4つとステージ(コイン)以外は薄く出る
+});
+
+test('詳細ルール:持ち時間・コインの数・インク・トンネル・倍率・使えるギミックが試合に効き、抜けると物理の値は元に戻る', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, RS = L.RS, ink0 = RS.ink;
+    L.showHome(null); L.ui.speed = 0;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, tsec: 45, coins: 6, kinds: ['bumper', 'oni'], rs: { ink: 450, tunInk: 200, gateM: 4 } });
+    const a = [L.match.limit, L.world.pieces.filter((p) => p.kind === 'coin').length, RS.ink, RS.tunInk, RS.gateM, L.world.kinds];
+    const t0 = L.match.limit;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, tsec: 0, coins: 0, kinds: null });   // 持ち時間なし・ギミックは全部
+    const b = [L.match.limit, L.world.kinds || null];
+    L.showHome('top'); document.querySelector('[data-go="lab"]').click();
+    return { a, b, back: [RS.ink === ink0, L.match], t0 };
+  });
+  expect(r.a).toEqual([45, 6, 450, 200, 4, ['bumper', 'oni']]);
+  expect(r.b).toEqual([0, null]);
+  expect(r.back).toEqual([true, null]);
 });

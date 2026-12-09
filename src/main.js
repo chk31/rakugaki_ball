@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.12.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.13.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -597,12 +597,6 @@ function dexHTML(){const use=match?playKinds(world):null,tg=(t,c)=>`<span class=
     if(g.shapes)t.push(tg('当たる','m'));
     const off=!!use&&!g.stage&&!use.includes(k);if(off)t.push(tg('この試合では使えない'));
     return item(k,g.name,g.desc||'',t,off)}).join('')}
-/* ギミックを選んだときの説明カード。4.5秒で消える(タップでも消える)。手番の案内が出ているときはその上に出す */
-let gdescT=0;
-function showGDesc(t){const g=GIM[t],el=$('gdesc');clearTimeout(gdescT);if(!g||!g.desc){el.hidden=true;return}
-  el.innerHTML=`${icon(t)}<div><b>${g.name}</b><p>${g.desc}</p></div>`;el.style.bottom=$('hint').hidden?'':'calc(var(--bot) + 92px)';
-  el.hidden=false;el.style.animation='none';void el.offsetWidth;el.style.animation='';gdescT=setTimeout(()=>{el.hidden=true},4500)}
-$('gdesc').onclick=()=>{clearTimeout(gdescT);$('gdesc').hidden=true};
 function icon(t){
   const c=PC[ui.owner],st='stroke="#1d2550" stroke-width="2.5"';
   return`<svg viewBox="0 0 40 40" aria-hidden="true">${{
@@ -630,6 +624,30 @@ const validOrd=validPerm;
 const curPlayer=()=>match.order[match.turn%match.order.length];
 const turnKey=()=>match.ph*100+match.turn;   // 行動がどの手番のものか(時間切れのパスが二重に届いても次の人の番を飛ばさないように)
 const TURN_SEC=30;
+/* ---- 詳細ルール(試合を始める人=オフラインの人・オンラインのホストが決める。オンラインは start の cfg で全員に配る) ----
+   tsec 持ち時間(秒、0=なし。オンラインはなしにできない)、coins コインの数、ink 1回に引ける線の長さ、tunInk トンネルの長さ、gateM ×3ゲートの倍率、kinds 使えるギミック */
+const RULE0={tsec:30,coins:COIN_N,ink:300,tunInk:300,gateM:3,kinds:GIM_PLAY.slice()},RULE_KEY='rakugaki-rule';
+const RULE_OPT={tsec:[0,15,20,30,45,60,90],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,300,400,600],gateM:[2,3,4,5]};
+function loadRule(){let r={};try{r=JSON.parse(localStorage.getItem(RULE_KEY)||'{}')||{}}catch(e){}const o={...RULE0,kinds:RULE0.kinds.slice()};
+  for(const k in RULE_OPT)if(RULE_OPT[k].includes(r[k]))o[k]=r[k];if(Array.isArray(r.kinds)){const ks=GIM_PLAY.filter(x=>r.kinds.includes(x));if(ks.length)o.kinds=ks}return o}
+const saveRule=()=>{try{localStorage.setItem(RULE_KEY,JSON.stringify(ui.rule))}catch(e){}};
+const ruleRS=()=>({ink:ui.rule.ink,tunInk:ui.rule.tunInk,gateM:ui.rule.gateM});   // ルールで変える物理の値
+ui.rule=loadRule();
+let rsSave=null;const restoreRS=()=>{if(rsSave){Object.assign(RS,rsSave);rsSave=null}};
+// 詳細ルールの中身。net=オンラインのロビー(持ち時間の「なし」は出さない)
+function ruleHTML(net){const r=ui.rule,sel=(k,lab,fmt)=>`<label class="rrow"><span>${lab}</span><select data-r="${k}">${RULE_OPT[k].filter(v=>!(net&&k==='tsec'&&!v)).map(v=>`<option value="${v}"${v===(net&&k==='tsec'&&!r.tsec?TURN_SEC:r[k])?' selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
+  return sel('tsec','持ち時間(1手)',v=>v?v+'秒':'なし')+sel('coins','コインの数(ステージ)',v=>v+'枚')+sel('ink','線のインク(1回)',v=>v+'px')+sel('tunInk','トンネルの長さ',v=>v+'px')+sel('gateM','×3ゲートの倍率',v=>'×'+v)
+    +`<div class="rrow"><span>使えるギミック</span></div><div class="rkinds">${GIM_PLAY.map(k=>`<button data-k="${k}" class="${r.kinds.includes(k)?'on':''}">${esc(GIM[k].name)}</button>`).join('')}<button class="q" data-set="all">全部</button><button class="q" data-set="basic">基本セット</button><button class="q" data-set="reset">初期に戻す</button></div>`}
+function syncRule(){for(const id of['hRule','lRule']){const el=$(id);if(el)el.innerHTML=ruleHTML(id==='lRule')}}
+for(const id of['hRule','lRule']){const el=$(id);
+  el.addEventListener('change',e=>{const t=e.target.closest('[data-r]');if(!t)return;ui.rule[t.dataset.r]=+t.value;saveRule();syncRule()});
+  el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;e.preventDefault();const r=ui.rule;
+    if(b.dataset.k){const k=b.dataset.k,on=r.kinds.includes(k);if(on&&r.kinds.length<=1)return;r.kinds=on?r.kinds.filter(x=>x!==k):GIM_PLAY.filter(x=>x===k||r.kinds.includes(x))}   // 1つは残す
+    else if(b.dataset.set==='all')r.kinds=GIM_PLAY.slice();else if(b.dataset.set==='basic')r.kinds=GIM_BASIC.slice();
+    else if(b.dataset.set==='reset')ui.rule={...RULE0,kinds:RULE0.kinds.slice()};saveRule();syncRule()})}
+// 試合のルールの要約(メニューの「試合」タブ)
+function ruleText(cfg){const rs=cfg.rs||{},ks=Array.isArray(cfg.kinds)?GIM_PLAY.filter(x=>cfg.kinds.includes(x)):cfg.basic?GIM_BASIC:GIM_PLAY,t=cfg.tsec!=null?cfg.tsec|0:cfg.net||cfg.timer?TURN_SEC:0;
+  return`持ち時間 ${t?t+'秒':'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
 /* 同時配置(ギミックの段階):全員がこっそり置き場所を決め、そろったら一斉に公開。被った人どうしは置けない。
    オンラインは全員が同時に、1台のときは順番に(ほかの人には見せない)。match.plans[席]=置く内容(パスは null、未提出は undefined) */
 const simPh=()=>inMatch()&&!!FLOW[match.ph].sim&&match.simG;
@@ -648,16 +666,16 @@ function placeCoins(w,seed,n){for(let i=0,k=0;i<n&&k<n*40;k++){const x=80+Math.f
   const p=makePiece(w,'coin',0,x,y,-1);if(validate(w,p)){w.nextId--;continue}w.pieces.push(p);i++}}
 function startMatch(N,cfg){
   if(live)return;
-  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?COIN_N:0,basic:ui.basic,cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
-  if(cfg.rs)Object.assign(RS,cfg.rs);if(cfg.gb!=null)goalBlock=!!cfg.gb;
-  world=newWorld(cfg.N);world.seed=cfg.wseed;if(cfg.basic)world.kinds=GIM_BASIC;
+  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
+  if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)if(cfg.gb!=null)goalBlock=!!cfg.gb;
+  world=newWorld(cfg.N);world.seed=cfg.wseed;if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
   // オンラインの席(色と順番)は入った順ではなく、ホストが配る種 ord から並べ替える。seat[ネットの番号]=席。再戦のたびに引き直す
   const seat=[...Array(cfg.N).keys()];if(cfg.net&&cfg.ord!=null)for(let i=cfg.N-1;i>0;i--){const j=Math.floor(rng(cfg.ord,5,i,0)*(i+1));const t=seat[i];seat[i]=seat[j];seat[j]=t}
   const names=cfg.names?(()=>{const a=[];cfg.names.forEach((n,i)=>{a[seat[i]]=n});return a})():null;
   // 再戦なら前回の勝者(オンラインはネットの番号で覚えている)の名前に👑
   const prev=lastWin&&lastWin.net===!!cfg.net&&lastWin.N===cfg.N?lastWin.ids.map(id=>cfg.net?seat[id]:id):[];
   match={seat,host:!!cfg.net&&cfg.me===0,prev,ph:0,turn:0,order:[],seed:cfg.seed,base:Math.floor(rng(cfg.seed,7,0,0)*cfg.N),gap:cfg.gap,dropping:false,done:false,
-    net:!!cfg.net,simG:cfg.simG==null?true:!!cfg.simG,plans:[],cpu:cfg.net?[]:[...Array(cfg.N).keys()].map(i=>i>=cfg.N-Math.min(cfg.N-1,cfg.cpuN|0)),cpuLv:Math.max(0,Math.min(2,cfg.cpuLv|0)),cpuTy:[...Array(cfg.N).keys()].map(i=>(cfg.cpuTy|0)>=CPU_TY.length?Math.floor(rng(cfg.seed,11,i,0)*CPU_TY.length):Math.max(0,cfg.cpuTy|0)),cpuJ:null,pre:{},me:cfg.net?seat[cfg.me]:-1,names,acts:[],gone:[],wait:false,lost:'',limit:cfg.net||cfg.timer?TURN_SEC:0,tStart:0,
+    net:!!cfg.net,simG:cfg.simG==null?true:!!cfg.simG,plans:[],cpu:cfg.net?[]:[...Array(cfg.N).keys()].map(i=>i>=cfg.N-Math.min(cfg.N-1,cfg.cpuN|0)),cpuLv:Math.max(0,Math.min(2,cfg.cpuLv|0)),cpuTy:[...Array(cfg.N).keys()].map(i=>(cfg.cpuTy|0)>=CPU_TY.length?Math.floor(rng(cfg.seed,11,i,0)*CPU_TY.length):Math.max(0,cfg.cpuTy|0)),cpuJ:null,pre:{},me:cfg.net?seat[cfg.me]:-1,names,acts:[],gone:[],wait:false,lost:'',limit:cfg.tsec!=null?Math.max(cfg.net?5:0,Math.min(300,cfg.tsec|0))||(cfg.net?TURN_SEC:0):cfg.net||cfg.timer?TURN_SEC:0,tStart:0,
     balls:(Array.isArray(cfg.balls)?cfg.balls:[]).slice(0,2).map(v=>Math.max(1,Math.min(60,v|0)))};
   {const po=validOrd(cfg.po,cfg.N);match.ord0=po&&(cfg.net?po.map(id=>seat[id]):po)}
   // ゴールの並び(左から。オンラインはネットの番号の並びなので席に直す)。ランダムなら試合の種から。席の順のままなら持たない(盤面のハッシュを変えない)
@@ -665,6 +683,7 @@ function startMatch(N,cfg){
     if(!g&&cfg.goRnd){g=[...Array(cfg.N).keys()];for(let i=cfg.N-1;i>0;i--){const j=Math.floor(rng(cfg.seed,13,i,0)*(i+1)),t=g[i];g[i]=g[j];g[j]=t}}
     if(g&&g.some((v,i)=>v!==i))world.go=g}
   placeCoins(world,cfg.seed,Math.max(0,Math.min(8,cfg.coins|0)));   // オンラインの指定はネットの番号の並びなので席に直す
+  $('mRule').textContent=ruleText(cfg);
   $('winPop').hidden=true;ui.stamp=null;
   ui.ghosts=[];drawGhosts();clearPieceObjs();buildDividers();drawFace();openSheet(null);showHome(null);enterPhase(0);
 }
@@ -976,7 +995,7 @@ function startDrop(){
   if(g===0){while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d)}}
   if(ui.speed===0)runInstant();
 }
-function exitMatch(){if(live)return;lastWin=null;$('winPop').hidden=true;ui.stamp=null;if(match&&match.net)window.NET.leave();match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
+function exitMatch(){if(live)return;restoreRS();lastWin=null;$('winPop').hidden=true;ui.stamp=null;if(match&&match.net)window.NET.leave();match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
 function renderBanner(){
   const el=$('banner');if(!match){if(!el.hidden){el.hidden=true;fit()}return}
   const dot=i=>`<b class="dot" style="--c:${PC[i]}"></b>`;let h;
@@ -997,7 +1016,7 @@ function renderBanner(){
 // 手番が始まったときの演出(描画側のみ)。オンラインでは自分の番を大きく知らせる
 function turnFx(){
   const sim=simPh(),who=sim&&match.net?match.me:curPlayer(),mine=match.net&&who===match.me,el=$('turnPop');
-  const sub=isCpu(who)?'考え中…':sim?(match.net?'置き場所が被ると、被った人は置けません':'ほかの人は見ないでね'):match.limit?`${TURN_SEC}秒`:'';
+  const sub=isCpu(who)?'考え中…':sim?(match.net?'置き場所が被ると、被った人は置けません':'ほかの人は見ないでね'):match.limit?`${match.limit}秒`:'';
   el.innerHTML=`<b class="dot" style="--c:${PC[who]}"></b>${sim&&match.net?'みんな同時にギミック!':mine?'あなたの番!':esc(pname(who))+'の番'}${sub?`<small>${sub}</small>`:''}`;
   el.style.setProperty('--c',PC[who]);el.className='turnPop'+(mine?' mine':'');void el.offsetWidth;el.classList.add('go');el.hidden=false;
   SFX.play(mine||!match.net?'myturn':'turn');if(mine&&navigator.vibrate)try{navigator.vibrate(60)}catch(e){}
@@ -1085,16 +1104,17 @@ function renderFlow(){const el=$('flow');if(!match){if(!el.hidden){el.hidden=tru
 let agKey='';
 function syncAgroup(){const g=document.querySelector('.agroup'),ac=document.querySelector('.actions');g.hidden=![...g.children].some(b=>!b.hidden);ac.hidden=g.hidden&&$('fabShoot').hidden;
   const k=[...document.querySelectorAll('#bottom [id]')].map(e=>e.hidden?0:1).join('');if(k!==agKey){agKey=k;fit()}}
-// 自分のギミックの手番に、道具の帯へ出す一言
+// 自分のギミックの手番に、道具の帯へ出す一言と、選んでいるギミックの説明
 function syncMInfo(){const el=$('mInfo'),show=placePh()&&!penPh()&&myTurn();el.hidden=!show;if(!show)return;
   const t=match.wait?'送信中…':GIM[ui.tool]?(GIM[ui.tool].hint||`${esc(nameOf(ui.tool))}:置く場所をタップ`):'置くギミックを選ぶ';
-  const h=`<span class="t">${t}</span>`;if(el.innerHTML!==h)el.innerHTML=h}
+  const d=!match.wait&&GIM[ui.tool]&&GIM[ui.tool].desc;   // 選んでいるギミックの説明(図鑑と同じ文)を小さく2行まで
+  const h=`<span class="t">${t}</span>${d?`<span class="d">${esc(d)}</span>`:''}`;el.classList.toggle('two',!!d);if(el.innerHTML!==h)el.innerHTML=h}
 /* インクの残り(線の手番だけ)。引いている間は毎フレーム更新する */
 let inkKey='';
 function syncInk(){const show=penPh()&&myTurn(),left=show?inkLeft():0,k=show+'|'+Math.round(left)+'|'+ui.owner;if(k===inkKey)return;inkKey=k;const el=$('inkRow');if(el.hidden===show){el.hidden=!show;fit()}if(!show)return;
   el.style.setProperty('--pc',PC[ui.owner]);   // インクは自分の色(自分のゴールの色)
   $('inkI').style.width=(left/RS.ink*100)+'%';$('inkT').textContent=`のこり ${Math.round(left)}px`;$('inkRow').classList.toggle('empty',left<SEGL)}
-function pickTool(t){if(inMatch()&&FLOW[match.ph].k==='place'&&(FLOW[match.ph].what==='t'?t!=='pen':!GIM[t]))return;ui.tool=ui.tool===t&&!inMatch()?'aim':t;ui.touchPrev=null;previewKey='';cancelPend();refreshUI();if(GIM[ui.tool])showGDesc(ui.tool);else $('gdesc').hidden=true;setStatus(ui.tool==='aim'?'発射モード':ui.tool==='erase'?'消す線・ギミックをクリック':ui.tool==='pen'?'ドラッグで線を引く':`${nameOf(t)}:置く場所をクリック`)}
+function pickTool(t){if(inMatch()&&FLOW[match.ph].k==='place'&&(FLOW[match.ph].what==='t'?t!=='pen':!GIM[t]))return;ui.tool=ui.tool===t&&!inMatch()?'aim':t;ui.touchPrev=null;previewKey='';cancelPend();refreshUI();setStatus(ui.tool==='aim'?'発射モード':ui.tool==='erase'?'消す線・ギミックをクリック':ui.tool==='pen'?'ドラッグで線を引く':`${nameOf(t)}:置く場所をクリック`)}
 function gridChanged(){clearPieceObjs();if(previewObj){scene.remove(previewObj.g);previewObj=null}previewKey='';drawFace()}
 $('tools').addEventListener('click',e=>{const b=e.target.closest('.tool');if(b)pickTool(b.dataset.t)});
 $('tabSeg').onclick=e=>{const v=e.target.dataset.v;if(v&&!match){ui.tab=v;if(v==='t'&&GIM[ui.tool])ui.tool='pen';else if(v==='g'&&!GIM[ui.tool])ui.tool=GIM_KEYS[0];cancelPend();previewKey='';refreshUI();drawFace();$('tools').scrollLeft=0}};
@@ -1167,7 +1187,7 @@ function goHome(){
   if(match)exitMatch();if(lobby){window.NET.leave();lobby=null}showHome('top');
 }
 function again(){if(!match)return;if(!match.net)return startMatch(world.N);if(window.NET.isHost)netStart()}
-function netStart(){window.NET.start({coins:ui.coins?COIN_N:0,basic:ui.basic,po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,simG:ui.simG,rs:Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]]))})}
+function netStart(){window.NET.start({coins:ui.coins?ui.rule.coins:0,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,simG:ui.simG,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
 function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=window.NET.code;$('lCount').textContent=`${L.names.length}人 / 最大4人`;
   $('lList').innerHTML=L.names.map((n,i)=>`<li><b class="dot" style="--c:#c9cfe6"></b><span>${esc(n)}</span>${i===0?'<em>ホスト</em>':''}${i===L.me?'<em class="me">あなた</em>':''}</li>`).join('');
   $('lStart').hidden=!L.host;$('lBalls').hidden=!L.host;$('lStart').disabled=L.names.length<2;$('lMsg').textContent=(L.host?(L.names.length<2?'2人以上集まると開始できます':'そろったら「開始する」'):'ホストの開始を待っています…')+(L.host&&!ui.lOrdRnd?'(色は開始時にランダムで決まります)':'(色と順番は開始時にランダムで決まります)');
@@ -1184,7 +1204,7 @@ const netH={
   stamp(i,st){if(match&&match.net)showStamp(st,match.seat[i]??i)},
   desync(){notice('⚠ 同期ずれを検出しました(結果が端末ごとに違います)')}
 };
-function exitMatchQuiet(){lastWin=null;$('winPop').hidden=true;ui.stamp=null;match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
+function exitMatchQuiet(){restoreRS();lastWin=null;$('winPop').hidden=true;ui.stamp=null;match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
 $('home').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;
   if(g==='lab'){showHome(null);if(match)exitMatch();refreshUI();setStatus('ラボ:自由に線を引いて試せます')}else showHome(g)});
 $('hNSeg').onclick=e=>{const v=+e.target.dataset.v;if(v){homeN=v;syncCpuSel()}};
@@ -1216,12 +1236,11 @@ syncCpuSel();
 {const opts=[3,5,8,10,12,15,20,25,30,40,50].map(v=>`<option value="${v}">${v}球</option>`).join('');
   for(const id of['hB1','hB2','lB1','lB2']){const el=$(id);el.innerHTML=opts;el.onchange=()=>{const k=id.endsWith('1')?0:1;ui.balls[k]=+el.value;syncBallSel()}}}
 for(const id of['hSimG','lSimG'])$(id).onchange=e=>{ui.simG=e.target.checked;$('hSimG').checked=$('lSimG').checked=ui.simG};
-for(const id of['hCoin','lCoin'])$(id).onchange=e=>{ui.coins=e.target.checked;$('hCoin').checked=$('lCoin').checked=ui.coins};
-for(const id of['hBasic','lBasic'])$(id).onchange=e=>{ui.basic=e.target.checked;$('hBasic').checked=$('lBasic').checked=ui.basic};
+syncRule();
 function syncBallSel(){$('hB1').value=$('lB1').value=ui.balls[0];$('hB2').value=$('lB2').value=ui.balls[1]}
 syncBallSel();
 $('verT').textContent=$('verM').textContent=`v${VERSION}`+(BUILD!=='dev'?` (${BUILD})`:'');
-$('hOffStart').onclick=()=>{if(match)exitMatch();ui.offTimer=$('hTimer').checked;ui.simG=$('hSimG').checked;startMatch(homeN)};
+$('hOffStart').onclick=()=>{if(match)exitMatch();ui.simG=$('hSimG').checked;startMatch(homeN)};
 $('hCode').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,4)};
 $('hJoin').onclick=()=>{const name=$('hName').value.trim().slice(0,10),code=$('hCode').value.trim();
   if(!name){$('hMsg').textContent='表示名を入れてください';return}if(!/^\d{4}$/.test(code)){$('hMsg').textContent='部屋コードは4桁の数字です';return}
@@ -1418,7 +1437,7 @@ $('viewSeg').onclick=e=>{const v=e.target.dataset.v;if(v)setView(v)};
 // ダブルタップ・ピンチでの拡大を防ぐ(iOS Safari は user-scalable=no を無視するため)
 for(const ev of['dblclick','gesturestart'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
 let sheetOpen=null;
-function openSheet(s){sheetOpen=s;if(s==='dex')$('mDex').innerHTML=dexHTML();if(s)$('gdesc').hidden=true;$('win').hidden=!sheetOpen;if(s)ui.winTab=s;document.querySelectorAll('.winBody>[data-s]').forEach(el=>el.hidden=el.dataset.s!==sheetOpen);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));$('menuB').classList.toggle('y',!!sheetOpen);fit();if(sheetOpen==='bulk')drawBulk()}
+function openSheet(s){sheetOpen=s;if(s==='dex')$('mDex').innerHTML=dexHTML();$('win').hidden=!sheetOpen;if(s)ui.winTab=s;document.querySelectorAll('.winBody>[data-s]').forEach(el=>el.hidden=el.dataset.s!==sheetOpen);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));$('menuB').classList.toggle('y',!!sheetOpen);fit();if(sheetOpen==='bulk')drawBulk()}
 $('menuB').onclick=()=>openSheet(sheetOpen?null:ui.winTab);$('winClose').onclick=()=>openSheet(null);
 $('wtabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)openSheet(b.dataset.s)});
 new ResizeObserver(fit).observe(view);new ResizeObserver(fit).observe($('bottom'));new ResizeObserver(fit).observe($('banner'));

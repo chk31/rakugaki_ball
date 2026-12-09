@@ -33,6 +33,8 @@
             <li>ランダムに30球</li>
           </ol>
           <p class="note">先手は試合ごとにランダム。後半(4〜5)は順番が逆になります。線は一筆書きでなくてもよく、のこりの長さの分だけ何本でも引けます。引き終えたら「確定」。</p>
+          <div class="sub">この試合のルール</div>
+          <p class="note" id="mRule">試合中だけ表示します</p>
           <div class="row" style="margin-top:10px"><button class="btn y grow" id="mHome">メインメニューへ</button></div>
           <p class="ver" id="verM"></p>
         </div>
@@ -137,10 +139,8 @@
           <div class="ordBox" id="hOrd"></div>
           <div class="sub">ゴールの並び</div>
           <div class="ordBox" id="hGo"></div>
-          <label class="sw"><input type="checkbox" id="hTimer" checked><i></i>持ち時間 1手30秒</label>
           <label class="sw"><input type="checkbox" id="hSimG" checked><i></i>ギミックは同時に置く</label>
-          <label class="sw"><input type="checkbox" id="hCoin" checked><i></i>コインを置く(ステージ)</label>
-          <label class="sw"><input type="checkbox" id="hBasic"><i></i>基本セットのみ(バンパー・×3ゲート・大砲・トンネル)</label>
+          <details class="rules"><summary>詳細ルール</summary><div class="rbody" id="hRule"></div></details>
           <div class="balls"><span>落とす玉の数</span><label>1回目<select id="hB1"></select></label><label>2回目<select id="hB2"></select></label></div>
           <button class="btn y big wide" id="hOffStart">はじめる</button>
           <button class="btn wide" data-go="top">もどる</button>
@@ -156,7 +156,7 @@
         <div data-h="lobby" hidden>
           <div class="lobbyHead"><span>部屋 <b id="lCode"></b></span><span id="lCount"></span></div>
           <ul class="plist" id="lList"></ul>
-          <div id="lBalls"><label class="sw"><input type="checkbox" id="lSimG" checked><i></i>ギミックは同時に置く</label><label class="sw"><input type="checkbox" id="lCoin" checked><i></i>コインを置く(ステージ)</label><label class="sw"><input type="checkbox" id="lBasic"><i></i>基本セットのみ(バンパー・×3ゲート・大砲・トンネル)</label><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div><div class="sub">置く順(1回目の落下のあとは逆の順)</div><div class="ordBox" id="lOrd"></div><div class="sub">ゴールの並び</div><div class="ordBox" id="lGo"></div></div>
+          <div id="lBalls"><label class="sw"><input type="checkbox" id="lSimG" checked><i></i>ギミックは同時に置く</label><details class="rules"><summary>詳細ルール</summary><div class="rbody" id="lRule"></div></details><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div><div class="sub">置く順(1回目の落下のあとは逆の順)</div><div class="ordBox" id="lOrd"></div><div class="sub">ゴールの並び</div><div class="ordBox" id="lGo"></div></div>
           <button class="btn y big wide" id="lStart">開始する</button>
           <p class="note" id="lMsg"></p>
           <button class="btn wide" id="lLeave">抜ける</button>
@@ -172,7 +172,6 @@
       <div class="flash"></div>
       <div class="winCard"><div class="spark"><i>✦</i><i>✦</i><i>✦</i><i>✦</i><i>✦</i></div><div class="crown">🏆</div><div class="wtitle"></div><ol class="rank"></ol><button class="btn y wide" id="winOk">OK</button></div>
     </div>
-    <div class="gdesc" id="gdesc" hidden></div>
     <div class="toast info" id="hint" hidden></div>
     <div class="toast" id="status" hidden></div>
     <div class="bottom" id="bottom">
