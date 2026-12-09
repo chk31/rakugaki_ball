@@ -81,6 +81,16 @@ function wreck(w,self,at){for(const q of w.pieces){if(q===self)continue;
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
 const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
 const hasExit=p=>p.st.pts.length>1;   // トンネルの道に出口があるか
+const ROCK_R=15,ROCK_RR=20,ROCK_M=6,ROCK_DMG=10,ROCK_V=160,ROCK_T=1080,ROCK_CLOSE=300;   // 大岩シューターの半径、大岩の半径(玉は9)・重さ(玉の6倍)・当たったときの削り(玉の10倍)・出す速さ、18秒ごと、ゴールを止める5秒
+const AZ_PT=50,AZ_D=150;   // α→Ζ の順に同じ玉が触れたときの点、同じ人の α と Ζ を離す距離(中心どうし)
+// 同じ人のもう片方(α なら Ζ)が近すぎないか
+const azNear=(w,c,other)=>!!w&&w.pieces.some(q=>q.kind===other&&q.owner===c.owner&&(q.x-c.x)*(q.x-c.x)+(q.y-c.y)*(q.y-c.y)<AZ_D*AZ_D);
+// α・Ζ を選んでいる間、自分のもう片方のまわりの置けない円を描く
+function azFace(other){return(c)=>{if(typeof world==='undefined')return;for(const q of world.pieces){if(q.kind!==other||q.owner!==ui.owner)continue;
+  c.fillStyle='rgba(29,37,80,.10)';c.strokeStyle='rgba(29,37,80,.5)';c.lineWidth=3;c.setLineDash([10,7]);c.beginPath();c.arc(q.x,q.y,AZ_D,0,7);c.fill();c.stroke();c.setLineDash([])}}}
+const azKey=other=>()=>typeof world==='undefined'?'':world.pieces.filter(q=>q.kind===other&&q.owner===ui.owner).map(q=>q.x+','+q.y).join(';')+'|'+ui.owner;
+// α・Ζ の見た目:バンパーの台に、文字の札
+function azView(ch,col){return({ol,p,add,mat,ghost,rz})=>{const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const s=textSprite(ch,col);s.scale.set(4.6,2.3,1);s.position.z=3;s.renderOrder=3;add(s);return()=>{const k=1+(p._f||0)*.35;s.scale.set(4.6*k,2.3*k,1)}}}
 /* トンネルの通り道の条件:向き・形の制限はなく、なぞった道のりの長さ(tunInk まで)だけ。
    道は盤面の範囲の中、点は 12px ごと(線と同じ)、道のりは TUN_MIN 以上で、入口と出口の口は重ならないこと */
 function tunErr(p){const P=p.st.pts;if(P.length<2)return'出口がありません';
@@ -103,7 +113,7 @@ const GIM={
   bumper:{name:'バンパー',desc:'当たった玉を強くはじく。はじいた玉1つにつき1回、その玉の点が置いた人に入る(やり直しゴールから打ち直した玉はもう一度)。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,BUMP_H*1.42+3]],
     shapes(p){const x=p.x,y=p.y,d=dirOf(p.a),h=BUMP_H,o={pid:p.id,bump:1},c=[[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>[x+d[0]*u-d[1]*v,y+d[1]*u+d[0]*v]);return c.map((q,i)=>{const r=c[(i+1)%4];return S(q[0],q[1],r[0],r[1],3,o)})},
-    hit(w,b,p){if(!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
+    hit(w,b,p){if(!b.rock&&!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
     view({ol,p,add,mat,ghost,rz}){const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const t=add(M(new THREE.TorusGeometry(.7,.25,10,20),ghost?mat:white,ol));t.position.z=2.3;return()=>{const s=1+(p._f||0)*.35;t.scale.set(s,s,1)}},
     hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><circle cx="20" cy="20" r="5" fill="#fff" ${st}/>`},
@@ -419,6 +429,45 @@ const GIM={
       drillD(e){debris(e.x,e.y,'#8a5a2b',3)},drillE(e){debris(e.x,e.y,'#8a5a2b',8);SFX.play('boom',{x:e.x})}},
     hint:'ドリルボタン:当たると真下に穴を掘る',
     icon:(c,st)=>`<circle cx="20" cy="29" r="9" fill="${c}" ${st}/><path d="M14 22 L20 3 L26 22 Z" fill="#b8c0d8" stroke="#1d2550" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 15 L24 13 M17 10 L23 9" stroke="#1d2550" stroke-width="1.8"/>`},
+
+  /* 大岩シューター:落下が始まったときと、そのあと18秒ごとに、向いている方へ大岩を出す(ふつうの玉が盤面にある間だけ)。
+     大岩は玉より大きく重く、当たった線・ギミックを玉の10倍削る。点はなく、ゲート・トンネル・コインなどは素通り。止まっても爆発せず静かに消える。
+     ゴールに入ると、そのゴールは5秒間使えない(入った玉は消える) */
+  rock:{name:'大岩シューター',desc:'落下の始めと、そのあと18秒ごとに大岩を撃ち出す。大岩は玉より大きく重く、当たった線やギミックを大きく削る。ゴールに入ると、そのゴールは5秒間使えなくなる(入った玉は消える)。',rot:1,
+    init:()=>({t:0}),reset(p){p.st.t=0},
+    fp:p=>[[p.x,p.y,p.x,p.y,ROCK_R+4]],
+    shapes:p=>[C(p.x,p.y,ROCK_R,{pid:p.id})],
+    tick(w,p){let on=false;for(const b of w.balls)if(!b.rock&&!b.dead){on=true;break}if(!on){p.st.t=0;return}
+      if(p.st.t%ROCK_T===0){const d=dirOf(p.a),k=ROCK_R+ROCK_RR+3,b=addBall(w,Math.round(p.x+d[0]*k),Math.round(p.y+d[1]*k),d[0]*ROCK_V,d[1]*ROCK_V);b.rock=1;b.r=ROCK_RR;b.m=ROCK_M;b.val=0;w.ev.push({t:'rock',x:b.x,y:b.y,pid:p.id})}
+      p.st.t++},
+    view({ol,p,add,mat,ghost,rz}){ // 丸い台と、向いている方へ伸びる太い筒
+      const piv=add(new THREE.Group());piv.rotation.z=rz;
+      const body=M(new THREE.CylinderGeometry(ROCK_R/10,ROCK_R/10*1.1,1.4,20),mat,ol);body.rotation.x=Math.PI/2;body.position.z=.9;piv.add(body);
+      const gun=M(new THREE.CylinderGeometry(.85,1,2.2,14),ghost?mat:toon('#7d7466'),ol);gun.rotation.z=-Math.PI/2;gun.position.set(1.6,0,1.4);piv.add(gun);
+      const r=M(new THREE.IcosahedronGeometry(.75,0),ghost?mat:toon('#9a9083'),ol);r.position.z=2.2;piv.add(r);
+      return()=>{gun.position.x=1.6-((p._f||0)*.5)}},
+    fx:{rock(e){boom(e.x,e.y);SFX.play('boom',{x:e.x});const q=world.pieces.find(q=>q.id===e.pid);if(q)q._f=1},
+      gclose(e){floaty(e.x,e.y-30,'使用不可!','#ff5f6d');debris(e.x,e.y,'#9a9083',10);SFX.play('timeup',{x:e.x})}},
+    hint:'大岩シューター:向きを回して置く(18秒ごとに大岩)',
+    icon:(c,st)=>`<circle cx="15" cy="22" r="10" fill="${c}" ${st}/><rect x="20" y="16" width="16" height="11" rx="3" fill="#7d7466" ${st}/><circle cx="15" cy="22" r="4" fill="#9a9083" ${st}/>`},
+
+  /* α・Ζ:バンパーと同じくはじく(点は入らない)。同じ玉が、同じ人の α に触れてから Ζ に触れると、その人に50点。
+     α を通った記録はやり直しゴール(打ち直し)で消える。同じ人の α と Ζ は AZ_D 以上離して置く */
+  alpha:{name:'α',desc:'バンパーと同じようにはじく(点は入らない)。同じ玉が自分の α → Ζ の順に触れると50点。やり直しゴールで打ち直された玉は α からやり直し。自分の Ζ の近くには置けない。',rot:1,
+    fp:p=>GIM.bumper.fp(p),shapes:p=>GIM.bumper.shapes(p),
+    hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if(!((b.az|0)&k)){b.az=(b.az|0)|k;w.ev.push({t:'alpha',x:p.x,y:p.y,p:p.owner})}},
+    check:(c,part,w)=>azNear(w,c,'zeta')?'自分の Ζ に近すぎます':'',face:azFace('zeta'),faceKey:azKey('zeta'),
+    view:azView('α','#ffffff'),hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
+    fx:{alpha(e){floaty(e.x,e.y-26,'α','#ffd23f')},zeta(e){floaty(e.x,e.y-26,'+'+AZ_PT+'!','#ffd23f');boom(e.x,e.y);SFX.play('win',{x:e.x})}},
+    hint:'α:同じ玉が α → Ζ で50点',
+    icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><text x="20" y="27" text-anchor="middle" font-size="18" font-weight="900" fill="#fff" stroke="#1d2550" stroke-width="1.5">α</text>`},
+  zeta:{name:'Ζ',desc:'バンパーと同じようにはじく(点は入らない)。自分の α に触れた玉が触れると50点が自分に入る(1回で α の記録は消える)。自分の α の近くには置けない。',rot:1,
+    fp:p=>GIM.bumper.fp(p),shapes:p=>GIM.bumper.shapes(p),
+    hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if((b.az|0)&k){b.az&=~k;w.tally[p.owner]+=AZ_PT;w.ev.push({t:'zeta',x:p.x,y:p.y,p:p.owner});w.ev.push({t:'score',p:p.owner,v:AZ_PT,x:p.x,y:p.y-24})}},
+    check:(c,part,w)=>azNear(w,c,'alpha')?'自分の α に近すぎます':'',face:azFace('alpha'),faceKey:azKey('alpha'),
+    view:azView('Ζ','#ffffff'),hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
+    hint:'Ζ:α に触れた玉が当たると50点',
+    icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><text x="20" y="27" text-anchor="middle" font-size="18" font-weight="900" fill="#fff" stroke="#1d2550" stroke-width="1.5">Ζ</text>`},
 
   /* 草の種:置いたところから、時間(盤面のティック)がたつにつれ、まわりに蔦をゆっくり伸ばす(半径 VINE_R=ブラックホールと同じまで)。
      蔦は線と同じ当たり判定で、区切りごとに耐久 VINE_HP(当たる・爆発・火・ドリルで減る)。種そのものには当たらない */

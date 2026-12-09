@@ -872,3 +872,55 @@ test('6人まで遊べる:6人の試合が最後まで進み、盤面コード�
   expect([r.n, r.own]).toEqual([6, 5]);
   expect(r.duel).toBe(6);
 });
+
+test('大岩シューター:落下の始めと18秒ごとに大岩。大きく削り、止まっても爆発せず、入ったゴールは5秒使えない', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, o = {};
+    const run = (w, n) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; w.done.length = 0; } return ev; };
+    { // 出す:ふつうの玉があるときだけ。1回目はすぐ、次は18秒(1080ティック)後
+      const w = L.newWorld(2), p = L.makePiece(w, 'rock', 30, 270, 200, 0); w.pieces.push(p);
+      L.tick(w); const n0 = w.balls.length;
+      L.addBall(w, 80, 150, 0, 0); L.tick(w); const rk = w.balls.filter((b) => b.rock);
+      p.st.t = 1080; L.tick(w); const n2 = w.balls.filter((b) => b.rock).length;
+      o.spawn = [n0, rk.length, rk[0] && rk[0].r, rk[0] && rk[0].val, n2];
+    }
+    { // 線を大きく削る(玉の10倍)
+      const w = L.newWorld(2), ln = L.makeLine(w, L.strokeOf([[150, 400], [390, 400]]), 1); w.pieces.push(ln);
+      const b = L.addBall(w, 270, 300, 0, 200); Object.assign(b, { rock: 1, r: 20, m: 6, val: 0 });
+      const ev = run(w, 400); o.dmg = [Math.min(...ln.hp), ev.some((e) => e.t === 'boom'), ev.some((e) => e.t === 'vanish' && e.why === 'rock')];
+    }
+    { // ゴールに入るとそのゴールは5秒使えない
+      const w = L.newWorld(2), gx = (i) => goalX(2, i) + goalW(2) / 2;
+      const b = L.addBall(w, gx(0), GOALY - 25, 0, 300); Object.assign(b, { rock: 1, r: 20, m: 6, val: 0 });
+      run(w, 30); const gc = (w.gc || [])[0] > w.tick;
+      L.addBall(w, gx(0), GOALY - 15, 0, 300); L.addBall(w, gx(1), GOALY - 15, 0, 300); run(w, 30);
+      const t1 = w.tally.slice(0, 2); w.tick += 400; L.addBall(w, gx(0), GOALY - 15, 0, 300); run(w, 30);
+      o.goal = [gc, t1, w.tally.slice(0, 2)];
+    }
+    return o;
+  });
+  expect(r.spawn).toEqual([0, 1, 20, 0, 2]);
+  expect(r.dmg[0]).toBeLessThanOrEqual(90); expect((100 - r.dmg[0]) % 10).toBe(0);   // 1回当たるごとに10(玉は1)、はねて何度か当たる
+  expect(r.dmg.slice(1)).toEqual([false, true]);
+  expect(r.goal).toEqual([true, [0, 1], [1, 1]]);
+});
+
+test('α・Ζ:バンパーのようにはじくが点は入らない。同じ玉が自分の α → Ζ で50点。打ち直しで α は消え、近すぎる所には置けない', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2), o = {};
+    const pa = L.makePiece(w, 'alpha', 0, 200, 300, 0), pz = L.makePiece(w, 'zeta', 0, 400, 500, 0), qz = L.makePiece(w, 'zeta', 0, 300, 600, 1); w.pieces.push(pa, pz, qz);
+    const b = L.addBall(w, 0, 0, 0, 0);
+    GIM.zeta.hit(w, b, pz); const t0 = w.tally[0];             // α の前に Ζ:なし
+    GIM.alpha.hit(w, b, pa); GIM.zeta.hit(w, b, qz); const t1 = [w.tally[0], w.tally[1]];   // ほかの人の Ζ:なし
+    GIM.zeta.hit(w, b, pz); const t2 = w.tally[0]; GIM.zeta.hit(w, b, pz); const t3 = w.tally[0];   // 50点は1回
+    GIM.alpha.hit(w, b, pa); refire(w, b); GIM.zeta.hit(w, b, pz); const t4 = w.tally[0];          // 打ち直しで α は消える
+    o.pts = [t0, t1, t2, t3, t4];
+    // はじく(バンパーと同じ速さ)けれど点は入らない
+    { const w2 = L.newWorld(2); w2.pieces.push(L.makePiece(w2, 'alpha', 0, 270, 400, 0)); const c = L.addBall(w2, 270, 370, 0, 100); let mv = 0; for (let k = 0; k < 20; k++) { L.tick(w2); w2.ev.length = 0; mv = Math.min(mv, c.vy); } o.bump = [mv < -300, w2.tally[0]]; }
+    o.near = [L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 260, 330, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'alpha', 0, 420, 420, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 260, 330, 1))];
+    return o;
+  });
+  expect(r.pts).toEqual([0, [0, 0], 50, 50, 50]);
+  expect(r.bump).toEqual([true, 0]);
+  expect(r.near[0]).toContain('近すぎ'); expect(r.near[1]).toContain('近すぎ'); expect(r.near[2]).toBe('');
+});

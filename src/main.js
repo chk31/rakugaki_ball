@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.17.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.18.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -71,7 +71,7 @@ const isHid=p=>!isLine(p)&&!!(GIM[p.kind]&&GIM[p.kind].hidden);
 const blocks=(p,q)=>!isHid(p)&&!isHid(q)&&overlaps(p,q);   // 置く邪魔になるか(かくれ線は場所を明かさないよう、重なっても邪魔にしない)
 const playKinds=w=>w.kinds||GIM_PLAY;   // 試合で置けるギミック(基本セットのみなら GIM_BASIC)
 /* 同時配置で被ったあとの置き直し:w.excl={c:[除外する場所のカプセル],ban:{席:[もう置けない種類]}}。置き直しが終われば消す */
-const EXCL_R=48;   // 被った場所のまわりを、これだけ広げて除外する
+const EXCL_R=90;   // 被った場所のまわりを、これだけ広げて除外する
 const banned=(w,seat,k)=>!!(w.excl&&w.excl.ban[seat]&&w.excl.ban[seat].includes(k));
 const useKinds=(w,seat)=>playKinds(w).filter(k=>!banned(w,seat,k));   // その人がいま置けるギミック
 const exclKey=w=>w.excl?JSON.stringify(w.excl):'';
@@ -87,7 +87,7 @@ const gOwn=(w,s)=>w.go?w.go[s]:(s+w.shift)%w.N,gSlot=(w,seat)=>{for(let s=0;s<w.
 const validPerm=(o,N)=>Array.isArray(o)&&o.length===N&&[...o].sort((a,b)=>a-b).every((v,i)=>v===i)?o.map(v=>v|0):null;
 function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:new Array(Math.max(4,N||2)).fill(0),ev:[],done:[],tick:0,shot:0,seed:12345,cs:null}}
 const copyPiece=p=>isLine(p)?{...p,pts:p.pts.map(q=>[q[0],q[1]]),hp:p.hp.slice()}:{...p,st:GIM[p.kind]&&GIM[p.kind].cp?GIM[p.kind].cp(p.st):{...p.st}};   // 状態の中に書き換わる配列があるギミックは cp で写す(蔦の耐久)   // トンネルの通り道 st.pts は置いたあと変わらないので共有してよい
-function cloneWorld(w){return{N:w.N,shift:w.shift,go:w.go,kinds:w.kinds,excl:w.excl,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
+function cloneWorld(w){return{gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go,kinds:w.kinds,excl:w.excl,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
 function addBall(w,x,y,vx,vy){const b={id:w.nextId++,x,y,vx,vy,age:0,boom:0,hs:0,hx:new Float64Array(241),hy:new Float64Array(241),pt:[],ct:[],got:[],bg:[],val:1,held:0,proj:0,tun:null,tn:0,nc:0,brk:0,dead:null};w.balls.push(b);return b}
@@ -99,14 +99,15 @@ const ckey=s=>s.pid*4096+(s.ci!=null?s.ci:4095);
 function jit(b,u,J){if(!(J>0))return;const L=Math.sqrt(b.vx*b.vx+b.vy*b.vy);if(L<1e-9)return;const e=(u*2-1)*J,x=b.vx-b.vy*e,y=b.vy+b.vx*e,L2=Math.sqrt(x*x+y*y);b.vx=x*L/L2;b.vy=y*L/L2}
 function dmg(p,ci,v){if(ci!=null){if(p.hp[ci]>0)p.hp[ci]-=v}else p.hp-=v}
 function hit(w,b,p,s,cx,cy){
-  if(!s.nodmg)dmg(p,s.ci,RS.hitDmg);   // nodmg:耐久をギミック自身が区切りごとに持つもの(蔦)
+  if(!s.nodmg)dmg(p,s.ci,b.rock?RS.hitDmg*ROCK_DMG:RS.hitDmg);   // 大岩は玉より大きく削る   // nodmg:耐久をギミック自身が区切りごとに持つもの(蔦)
   const g=GIM[p.kind];if(g&&g.hit)g.hit(w,b,p,s);
   w.ev.push({t:'hit',pid:p.id,x:cx,v:Math.sqrt(b.vx*b.vx+b.vy*b.vy)});
 }
-function resolve(w,b,s){
-  if(b.x+BR<s.x0||b.x-BR>s.x1||b.y+BR<s.y0||b.y-BR>s.y1)return;
+const rb=b=>b.r||BR;   // 玉の半径(大岩だけ大きい)
+function resolve(w,b,s){const br=rb(b);
+  if(b.x+br<s.x0||b.x-br>s.x1||b.y+br<s.y0||b.y-br>s.y1)return;
   let cx,cy;if(s.k===0){cx=s.x;cy=s.y}else{const c=closest(b.x,b.y,s.ax,s.ay,s.bx,s.by);cx=c[0];cy=c[1]}
-  const dx=b.x-cx,dy=b.y-cy,d2=dx*dx+dy*dy,R=s.r+BR;if(d2>=R*R)return;
+  const dx=b.x-cx,dy=b.y-cy,d2=dx*dx+dy*dy,R=s.r+br;if(d2>=R*R)return;
   const p=s.pid?pById(w,s.pid):null;
   {const g=p&&GIM[p.kind];if(g&&g.grab&&g.grab(w,b,p,cx,cy))return}   // つかむギミック(大砲)
   const d=Math.sqrt(d2);let nx=0,ny=-1;if(d>1e-9){nx=dx/d;ny=dy/d}
@@ -119,11 +120,15 @@ function resolve(w,b,s){
 const free=b=>!b.held&&!b.tun&&!b.proj;
 /* 一番深くめり込んでいる形を選ぶ。線は短い棒をつないだものなので、浅い順(配列順)に押し返すと
    となりの棒の丸い端に先に当たって横へはじかれる。深いものから1つずつ押し返せば、つなぎ目でもまっすぐ跳ねる */
-function deepest(b,shapes){let best=null,bd=0;
-  for(const s of shapes){if(b.x+BR<s.x0||b.x-BR>s.x1||b.y+BR<s.y0||b.y-BR>s.y1)continue;let cx,cy;if(s.k===0){cx=s.x;cy=s.y}else{const c=closest(b.x,b.y,s.ax,s.ay,s.bx,s.by);cx=c[0];cy=c[1]}
-    const dx=b.x-cx,dy=b.y-cy,d2=dx*dx+dy*dy,R=s.r+BR;if(d2>=R*R)continue;const pen=R-Math.sqrt(d2);if(pen>bd){bd=pen;best=s}}
+function deepest(b,shapes){let best=null,bd=0;const br=rb(b);
+  for(const s of shapes){if(b.x+br<s.x0||b.x-br>s.x1||b.y+br<s.y0||b.y-br>s.y1)continue;let cx,cy;if(s.k===0){cx=s.x;cy=s.y}else{const c=closest(b.x,b.y,s.ax,s.ay,s.bx,s.by);cx=c[0];cy=c[1]}
+    const dx=b.x-cx,dy=b.y-cy,d2=dx*dx+dy*dy,R=s.r+br;if(d2>=R*R)continue;const pen=R-Math.sqrt(d2);if(pen>bd){bd=pen;best=s}}
   return best}
-function collideBalls(w){const B=w.balls;for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++){const a=B[i],c=B[j];if(a.dead||c.dead||!free(a)||!free(c))continue;const dx=c.x-a.x,dy=c.y-a.y,d2=dx*dx+dy*dy;if(d2>=4*BR*BR||d2<1e-12)continue;const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,o=(2*BR-d)/2;a.x-=nx*o;a.y-=ny*o;c.x+=nx*o;c.y+=ny*o;const vr=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny;if(vr<0){const j2=-(1+RS.eBall)*vr/2;a.vx-=j2*nx;a.vy-=j2*ny;c.vx+=j2*nx;c.vy+=j2*ny}}}
+function collideBalls(w){const B=w.balls;for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++){const a=B[i],c=B[j];if(a.dead||c.dead||!free(a)||!free(c))continue;const dx=c.x-a.x,dy=c.y-a.y,d2=dx*dx+dy*dy;
+  if(a.rock||c.rock){bigBalls(a,c,dx,dy,d2);continue}/* 大岩:大きさと重さを入れてぶつける */if(d2>=4*BR*BR||d2<1e-12)continue;const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,o=(2*BR-d)/2;a.x-=nx*o;a.y-=ny*o;c.x+=nx*o;c.y+=ny*o;const vr=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny;if(vr<0){const j2=-(1+RS.eBall)*vr/2;a.vx-=j2*nx;a.vy-=j2*ny;c.vx+=j2*nx;c.vy+=j2*ny}}}
+function bigBalls(a,c,dx,dy,d2){const ra=rb(a),rc=rb(c),R=ra+rc;if(d2>=R*R||d2<1e-12)return;const ma=a.m||1,mc=c.m||1,d=Math.sqrt(d2),nx=dx/d,ny=dy/d,o=R-d;
+  a.x-=nx*o*mc/(ma+mc);a.y-=ny*o*mc/(ma+mc);c.x+=nx*o*ma/(ma+mc);c.y+=ny*o*ma/(ma+mc);
+  const vr=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny;if(vr<0){const j=-(1+RS.eBall)*vr/(1/ma+1/mc);a.vx-=j/ma*nx;a.vy-=j/ma*ny;c.vx+=j/mc*nx;c.vy+=j/mc*ny}}
 /* 大砲の弾:線は触れたそばから区切りごと壊して突き抜ける。それ以外(ギミック・仕切り・外壁)に当たったら普通の玉に戻る */
 function projStep(w,b,shapes){
   for(const p of w.pieces){if(!isLine(p))continue;for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],c=p.pts[i+1],ex=b.x-a[0],ey=b.y-a[1];if(ex*ex+ey*ey>40*40)continue;
@@ -133,7 +138,7 @@ function projStep(w,b,shapes){
 }
 /* 左右の壁(斜め)。内向きの法線 n に沿って押し戻し、法線方向の速さを反発係数で返す */
 function sideWalls(b){
-  const e=EXW(),L=Math.sqrt(H*H+e*e),nx=H/L,ny=e/L;
+  const e=EXW(),L=Math.sqrt(H*H+e*e),nx=H/L,ny=e/L,BR=rb(b);
   let d=(b.x-xL(b.y))*nx;                         // 左の壁からの距離(n=(nx,ny))
   if(d<BR){b.x+=nx*(BR-d);b.y+=ny*(BR-d);const vn=b.vx*nx+b.vy*ny;if(vn<0){b.vx-=(1+RS.eWall)*vn*nx;b.vy-=(1+RS.eWall)*vn*ny}}
   d=(xR(b.y)-b.x)*nx;                             // 右の壁からの距離(n=(-nx,ny))
@@ -151,12 +156,15 @@ function substep(w,shapes){
     if(!b.proj)for(let pass=0;pass<4;pass++){const s=deepest(b,shapes);if(!s)break;resolve(w,b,s);if(b.dead||b.held)break}
     if(b.dead||b.held)continue;
     sideWalls(b);
-    if(b.y<BR){b.y=BR;if(b.vy<0)b.vy=-b.vy*RS.eWall}
+    {const br=rb(b);if(b.y<br){b.y=br;if(b.vy<0)b.vy=-b.vy*RS.eWall}}
     b.pt=b.ct;
-    triggers(w,b);
+    if(!b.rock)triggers(w,b);   // 大岩はゲート・トンネル・コインなど通過で反応するものを素通りする
     if(b.dead)continue;   // 通過で消えた玉(鬼の首の火)
-    if(b.y>GOALY&&SG()>0&&(b.x<goalX(w.N,0)||b.x>goalX(w.N,w.N))){if((b.rf|0)<RF_MAX)refire(w,b);else{b.dead='side';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'side'})}continue}
-    if(b.y>GOALY){let i=Math.floor((b.x-goalX(w.N,0))/goalW(w.N));i=i<0?0:i>=w.N?w.N-1:i;const own=gOwn(w,i);w.tally[own]+=b.val;w.ev.push({t:'goal',p:own,v:b.val,x:b.x,y:GOALY,bid:b.id});b.dead='goal';b.res='g'+own}
+    if(b.y>GOALY&&SG()>0&&(b.x<goalX(w.N,0)||b.x>goalX(w.N,w.N))){if((b.rf|0)<RF_MAX&&!b.rock)refire(w,b);else{b.dead='side';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'side'})}continue}
+    if(b.y>GOALY){let i=Math.floor((b.x-goalX(w.N,0))/goalW(w.N));i=i<0?0:i>=w.N?w.N-1:i;const own=gOwn(w,i);
+      if(b.rock){(w.gc||(w.gc=[]))[i]=w.tick+ROCK_CLOSE;w.ev.push({t:'gclose',i,p:own,x:b.x,y:GOALY});b.dead='goal';b.res='rock';continue}   // 大岩が入ったゴールはしばらく使えない
+      if(w.gc&&w.gc[i]>w.tick){b.dead='closed';w.ev.push({t:'vanish',x:b.x,y:GOALY,why:'closed'});continue}   // 使えないゴールに入った玉は消える(点は入らない)
+      w.tally[own]+=b.val;w.ev.push({t:'goal',p:own,v:b.val,x:b.x,y:GOALY,bid:b.id});b.dead='goal';b.res='g'+own}
   }
   collideBalls(w);
 }
@@ -166,7 +174,7 @@ const RF_MAX=30;
 function refire(w,b){
   const n=b.rf|0,s=Math.min(32,Math.floor(rng(w.seed,b.id,n,61)*33)),d=rng(w.seed,b.id,n,62)<.5?-1:1,nx=30+15*s;
   w.ev.push({t:'refire',x:b.x,y:GOALY,nx,ny:RAILY,bid:b.id});
-  b.x=nx;b.y=RAILY;b.vx=d*RS.inherit;b.vy=RS.drop;b.boom=0;b.age=0;b.hs=0;b.hx[0]=b.x;b.hy[0]=b.y;b.pt=[];b.ct=[];b.nc=0;b.brk=0;b.tn=0;b.proj=0;b.rf=n+1;b.bg=[];
+  b.x=nx;b.y=RAILY;b.vx=d*RS.inherit;b.vy=RS.drop;b.boom=0;b.age=0;b.hs=0;b.hx[0]=b.x;b.hy[0]=b.y;b.pt=[];b.ct=[];b.nc=0;b.brk=0;b.tn=0;b.proj=0;b.rf=n+1;b.bg=[];b.az=0;   // α を通った記録はやり直しで消える
 }
 function explode(w,b){
   const R=RS.boomR,boomDmg=d=>Math.floor(RS.dmgMax-(RS.dmgMax-RS.dmgMin)*d/R);let broke=false;
@@ -195,7 +203,7 @@ function tick(w){
     if(b.dead)continue;
     b.age++;const k=b.age%241;b.hx[k]=b.x;b.hy[k]=b.y;
     if(!free(b))b.hs=b.age;
-    else if(b.age-b.hs>=T){const j=(b.age-T)%241,dx=b.x-b.hx[j],dy=b.y-b.hy[j];if(dx*dx+dy*dy<RS.stuckD*RS.stuckD){if(b.boom<RS.boomMax)explode(w,b);else{b.dead='stuck';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'stuck'})}}}
+    else if(b.age-b.hs>=T){const j=(b.age-T)%241,dx=b.x-b.hx[j],dy=b.y-b.hy[j];if(dx*dx+dy*dy<RS.stuckD*RS.stuckD){if(b.rock){b.dead='stuck';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'rock'})}else if(b.boom<RS.boomMax)explode(w,b);else{b.dead='stuck';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'stuck'})}}}
     if(!b.dead&&b.age>RS.life){b.dead='time';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'time'})}
   }
   for(const b of w.balls)if(b.dead){const r=b.res||b.dead;w.done.push({id:b.id,res:r});if(b.id===w.shot)w.res=r}
@@ -220,7 +228,7 @@ function validate(w,c,part){
   if(isLine(c)){if(c.pts.length<2)return'線が短すぎます';for(let i=1;i<c.pts.length;i++){const a=c.pts[i-1],b=c.pts[i],dx=b[0]-a[0],dy=b[1]-a[1];if(dx*dx+dy*dy>(SEGL+2)*(SEGL+2))return'線の形式が正しくありません'}}
   for(const k of fp)for(const[x,y]of[[k[0],k[1]],[k[2],k[3]]])if(y-k[4]<GY0-.01||y+k[4]>GYB+.01||x-k[4]<xL(y)-.01||x+k[4]>xR(y)+.01)return'盤面の外にはみ出します';
   for(const p of w.pieces){if(isLine(c)&&isLine(p))continue;if(blocks(c,p))return isLine(c)||isLine(p)?'線とギミックは重ねられません':'他のギミックと重なっています'}   /* 線どうしは重ねてよい */
-  {const g=GIM[c.kind];if(g&&g.check){const e=g.check(c,part);if(e)return e}}
+  {const g=GIM[c.kind];if(g&&g.check){const e=g.check(c,part,w);if(e)return e}}
   if(w.excl&&!isLine(c)){if(banned(w,c.owner,c.kind))return'被ったギミックはもう置けません';for(const k of fp)for(const z of w.excl.c)if(capHit(k,z))return'被った場所(赤い所)には置けません'}
   if(goalBlock&&!part){const bad=reach(w,c);if(bad.length)return`${bad.join('・')}のゴールが塞がります`}
   return'';
@@ -440,11 +448,17 @@ function runFire(dt){
     f.s.position.x+=f.vx*dt;f.s.position.y+=f.vy*dt;f.vx*=.92;const sc=f.s0*(1-k*.75);f.s.scale.set(sc,sc*1.25,1);f.s.material.opacity=.9*(1-k);
     f.s.material.color.copy(k<.5?fireCol[0].clone().lerp(fireCol[1],k*2):fireCol[1].clone().lerp(fireCol[2],(k-.5)*2))}
 }
-function syncBalls(){
+const rockMat=toon('#9a9083');   // 大岩の色
+/* 大岩で使えなくなったゴール:ふたをかぶせて、残りの時間で薄くする */
+const gcG=new THREE.Group();scene.add(gcG);let gcKey='';
+function syncGclose(){const gc=world.gc||[],k=gc.map((t,i)=>t>world.tick?i:'').join(',')+'|'+world.N;if(k===gcKey)return;gcKey=k;gcG.clear();
+  gc.forEach((t,i)=>{if(!(t>world.tick)||i>=world.N)return;const gw=goalW(world.N),m=M(new THREE.BoxGeometry(gw/10-.4,1,1.2),toon('#6e6559'));m.position.set(X(goalX(world.N,i)+gw/2),Y(GOALY-4),1.4);gcG.add(m);
+    const s=textSprite('✕','#ff5f6d');s.scale.set(3,1.5,1);s.position.set(X(goalX(world.N,i)+gw/2),Y(GOALY-4),3);s.renderOrder=9;s.material.depthTest=false;gcG.add(s)})}
+function syncBalls(){syncGclose();
   const ids=new Set(world.balls.map(b=>b.id));
   for(const[id,o]of ballObjs)if(!ids.has(id)){scene.remove(o.m);scene.remove(o.t);if(o.lab)scene.remove(o.lab);if(o.glow){scene.remove(o.glow);o.glow.material.dispose()}ballObjs.delete(id)}
   for(const b of world.balls){let o=ballObjs.get(b.id);if(!o){const m=ballMesh();const t=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff}));o={m,t,tr:[],val:1,lab:null};scene.add(m);scene.add(t);ballObjs.set(b.id,o)}
-    o.m.position.set(X(b.x),Y(b.y),b.tun?.3:1.2);const hot=b.val>=FIRE_V&&!b.tun;o.m.material=b.proj?projMat:b.tun?tunMat:hot?fireMat:b.val>1?gold:b.boom?toon(b.boom>2?'#ff8a8a':'#ffd0d0'):ballMat;o.m.scale.setScalar(b.proj?1.25:1);
+    o.m.position.set(X(b.x),Y(b.y),b.tun?.3:b.rock?rb(b)/10+.3:1.2);const hot=b.val>=FIRE_V&&!b.tun;o.m.material=b.rock?rockMat:b.proj?projMat:b.tun?tunMat:hot?fireMat:b.val>1?gold:b.boom?toon(b.boom>2?'#ff8a8a':'#ffd0d0'):ballMat;o.m.scale.setScalar(b.rock?rb(b)/BR:b.proj?1.25:1);if(b.rock)o.m.rotation.set(b.y/20,b.x/20,0);
     if(b.val!==o.val){o.val=b.val;if(o.lab)scene.remove(o.lab);o.lab=null;if(b.val>1){o.lab=textSprite('×'+b.val,'#ffd23f');o.lab.scale.set(2.4,1.2,1);o.lab.renderOrder=9;o.lab.material.depthTest=false;scene.add(o.lab)}}
     if(hot&&!o.glow){o.glow=fireSpr(.95);scene.add(o.glow);o.t.material.color.set('#ff7a1a')}else if(!hot&&o.glow){scene.remove(o.glow);o.glow.material.dispose();o.glow=null;o.t.material.color.set('#ffffff')}
     if(o.lab)o.lab.position.set(X(b.x),Y(b.y)+1.6,DEP+1.5);
@@ -515,7 +529,7 @@ function consumeEvents(show){
     else if(e.t==='boom'){boom(e.x,e.y);SFX.play('boom',{x:e.x})}
     else if(e.t==='dmg')floaty(e.x,e.y,'-'+e.v,'#ffffff',true);
     else if(e.t==='break'){debris(e.x,e.y,e.p>=0?PC[e.p]:'#ffcf3a',e.big?16:e.ln?4:8);SFX.play('break',{x:e.x,big:e.big})}
-    else if(e.t==='vanish'){floaty(e.x,e.y,e.why==='time'?'時間切れ':'消滅','#ffffff');SFX.play('vanish',{x:e.x})}
+    else if(e.t==='vanish'){floaty(e.x,e.y,e.why==='time'?'時間切れ':e.why==='closed'?'使用不可':e.why==='rock'?'ゴロン…':'消滅','#ffffff');SFX.play('vanish',{x:e.x})}
     else if(e.t==='hit'){const p=pById(world,e.pid),g=p&&GIM[p.kind];if(g&&g.hitFx)g.hitFx(p,e);else SFX.play('hit',{x:e.x,v:e.v})}
     else if(e.t==='boomx'){floaty(e.x,e.y-30,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}
     else if(e.t==='refire'){floaty(e.x,e.y-20,'もう一度!','#8a91b8');floaty(e.nx,e.ny+24,'↓','#8a91b8');SFX.play('shoot',{x:e.nx})}
