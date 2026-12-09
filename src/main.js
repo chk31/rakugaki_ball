@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.18.5',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.18.6',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -1310,11 +1310,11 @@ const netH={
 /* ---- 同期ずれの手当て(オンライン) ----
    落下が終わるたびにホストが盤面の中身(stateOf)を配る。ゲストは自分の結果のハッシュと比べ、違っていればホストの中身に置き換える。
    ホストの中身は次の段階の行動より先に届く(ホストが配る順)。ゲストは届くまで次の行動を適用しない(match.hold)ので、置き換えても行動は失われない */
-const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return q}),n:w.nextId,t:w.tally.slice(),k:w.tick,gc:w.gc?w.gc.slice():null});
+const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return JSON.parse(JSON.stringify(q))}),n:w.nextId,t:w.tally.slice(),k:w.tick,gc:w.gc?w.gc.slice():null});
 // 落下 ph のホストの結果が届いていれば比べて、違えばそろえる。まだ届いていなければ 0、同じなら 1、そろえたら 2
 function syncFix(ph){const z=match.hs&&match.hs[ph],m=match.mine;if(!z||!m||m.ph!==ph)return 0;delete match.hs[ph];
   if(z.h!==m.h&&z.s){const pre=z.h0!==m.h0;
-    {const df=stDiff(m.s1,z.s);console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,df);logMsg(`同期ずれの中身(落下${ph}・${pre?'落とす前から':'落下中に'}違う):${df.join(' / ')||'?'}`,'err')}
+    {const df=stDiff(m.s1,z.s);console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,df);logMsg(`同期ずれの中身(落下${ph}・${pre?'落とす前から':'落下中に'}違った。落下後のこちら/ホスト):${df.join(' / ')||'?'}`,'err')}
     window.NET.diag({ph,h0:m.h0,h:m.h,s0:m.s0,s1:m.s1,tr:m.tr});   // ホストで何が違ったかを調べられるよう、こちらの中身を送る
     world.pieces=z.s.p;world.nextId=z.s.n;world.tally=z.s.t;world.tick=z.s.k;world.gc=z.s.gc||undefined;world.balls=[];world.cs=null;
     clearPieceObjs();changed();drawFace();ui.ghosts=[];drawGhosts();
@@ -1392,7 +1392,7 @@ function candOf(w,c,owner){
   return makePiece(w,c.k,c.a,c.x,c.y,owner,g.intent?g.intent(c):null);
 }
 const pathOf=t=>GIM[t]&&GIM[t].path||null,isPathTool=()=>!!pathOf(ui.tool);
-const pathCand=pts=>candOf(world,{k:ui.tool,a:ui.ang,ca:ui.canV,x:pts[0][0],y:pts[0][1],p:pts},ui.owner);   // なぞっている道で置いたときの候補   // なぞって置くギミック(トンネル)
+const pathCand=pts=>candOf({nextId:-1},{k:ui.tool,a:ui.ang,ca:ui.canV,x:pts[0][0],y:pts[0][1],p:pts},ui.owner);   // なぞっている道で置いたときの候補(確かめるだけなので盤面の ID の番号は使わない。使うと玉の ID がずれて同期ずれになる)   // なぞって置くギミック(トンネル)
 const curIntent=(x,y)=>({k:ui.tool,a:ui.ang,ca:ui.canV,x,y,p:isPathTool()&&ui.tpath&&ui.tpath.length>1?ui.tpath.map(q=>[q[0],q[1]]):null});
 function candidate(x,y){return candOf({nextId:-1},curIntent(x,y),ui.owner)}
 function checkAt(x,y){const key=[ui.ver,ui.tool,ui.ang,ui.canV,x,y,tpKey()].join(',');if(vcache.key!==key){vcache.key=key;

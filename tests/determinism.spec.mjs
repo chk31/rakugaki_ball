@@ -790,7 +790,10 @@ test('線とトンネルは、ほかのギミックに重なる直前で止ま�
   };
   await setup('pen'); await drag([[150, 400], [300, 400], [420, 400]]);   // バンパーを横切る線
   const line = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'line').map((p) => [p.pts.length, Math.max(...p.pts.map((q) => q[0]))]));
-  await setup('tunnel'); await drag([[150, 250], [300, 300], [300, 400]]);   // 出口の口がバンパーに重なる所まで
+  await setup('tunnel'); const id0 = await page.evaluate(() => window.__lab.world.nextId);
+  await drag([[150, 250], [300, 300], [300, 400]]);   // 出口の口がバンパーに重なる所まで
+  // なぞっている間の確かめで盤面の ID の番号を使わない(置いた1つ分だけ進む。進むと玉の ID がずれ、オンラインで同期ずれになっていた)
+  expect(await page.evaluate(() => window.__lab.world.nextId)).toBe(id0 + 1);
   const tun = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => [p.st.y2 < 400, p.st.pts.length > 3]));
   expect(line.length).toBe(1);
   expect(line[0][1]).toBeLessThan(300 - 12);   // バンパーの手前で止まる
