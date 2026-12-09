@@ -475,7 +475,9 @@ test('CPU:オフライン対戦で CPU が自分の番に線とギミックを�
   await page.waitForFunction(() => { const L = window.__lab, m = L.match; if (m.done) return true; if (L.FLOW[m.ph].k === 'drop') L.matchDrop(); else if (L.curPlayer() === 0) L.matchPass(); return false; }, null, { timeout: 140000, polling: 200 });
   const kinds = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.owner === 1).map((p) => p.kind));
   expect(kinds).toContain('line');
-  expect(kinds.some((k) => k !== 'line')).toBe(true);
+  // ギミックは公開の記録で見る(UFO・ドリルのボタンやピニャータは、当たると盤面から消えるため)
+  const put = await page.evaluate(() => Object.values(window.__lab.match.reveals).map((r) => [r, ...(r.more || [])].some((x) => x.put.includes(1))));
+  expect(put).toEqual([true, true]);
 });
 
 test('CPU:先読み(同じ盤面)を使っても、使わないときと同じ手になる。タイプごとに置ける手を返す', async ({ page }) => {
