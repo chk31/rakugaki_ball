@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.18.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.18.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -708,7 +708,8 @@ function placeCoins(w,seed,n){for(let i=0,k=0;i<n&&k<n*40;k++){const x=80+Math.f
 function startMatch(N,cfg){
   if(live)return;
   cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
-  if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)if(cfg.gb!=null)goalBlock=!!cfg.gb;
+  if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)
+  if(cfg.gb!=null)goalBlock=!!cfg.gb;   // ゴールを塞ぐ配置の禁止(オンラインはホストの設定)
   setFlow(parseFlow(cfg.flow));   // 試合の流れ(指定がなければ標準)
   world=newWorld(cfg.N);world.seed=cfg.wseed;if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
   // オンラインの席(色と順番)は入った順ではなく、ホストが配る種 ord から並べ替える。seat[ネットの番号]=席。再戦のたびに引き直す
@@ -1264,7 +1265,7 @@ function goHome(){
   if(match)exitMatch();if(lobby){window.NET.leave();lobby=null}showHome('top');
 }
 function again(){if(!match)return;if(!match.net)return startMatch(world.N);if(window.NET.isHost)netStart()}
-function netStart(){window.NET.start({cpuN:ui.lCpuN|0,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,gplus:ui.rule.gplus,flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
+function netStart(){window.NET.start({ver:window.NET.ver,cpuN:ui.lCpuN|0,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,gplus:ui.rule.gplus,flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
 function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=window.NET.code;
   ui.lCpuN=L.host?Math.max(0,Math.min(ui.lCpuN|0,NMAX-L.names.length)):0;const all=L.names.concat([...Array(ui.lCpuN).keys()].map(k=>'CPU'+(k+1))),n=all.length;
   $('lCount').textContent=`${L.names.length}人${ui.lCpuN?`+CPU${ui.lCpuN}`:''} / 最大${NMAX}人`;
@@ -1275,7 +1276,8 @@ function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=win
   if(L.host){if(ui.lOrd.length!==n){ui.lOrd=idOrd(n);ordSel=null}if(ui.lGord.length!==n){ui.lGord=idOrd(n);ordSel=null}const lab=i=>({c:'#c9cfe6',n:all[i]||'?'});renderOrd('lOrd',ui.lOrd,ui.lOrdRnd,lab);renderOrd('lGo',ui.lGord,ui.lGordRnd,lab,GO_NOTE)}}
 const netH={
   lobby(names,me,host){lobby={names,me,host};if(!match||match.done||match.lost){if(match)exitMatchQuiet();showHome('lobby');renderLobby()}},
-  start(cfg){lobby=lobby||{names:cfg.names,me:cfg.me,host:cfg.me===0};if(match&&live)return;match=null;startMatch(0,cfg);notice(`対戦開始!あなたは${PN[match.me]}です`)},
+  start(cfg){if(cfg.ver&&cfg.ver!==window.NET.ver){window.NET.leave();lobby=null;showHome('on');$('hMsg').textContent=`ホストとゲームの版が違います(ホスト ${cfg.ver}/あなた ${window.NET.ver})。ページを再読み込みしてください`;return}
+    lobby=lobby||{names:cfg.names,me:cfg.me,host:cfg.me===0};if(match&&live)return;match=null;startMatch(0,cfg);notice(`対戦開始!あなたは${PN[match.me]}です`)},
   // 届いた行動の by はネットの番号(ホストが付ける)なので席に直す。ホストの代わりのパス(proxy)は最初から席。落とせるのはホストだけなので host を覚えておく
   act(a){if(match&&match.net){a.host=a.by===0&&!a.proxy;if(!a.proxy)a.by=match.seat[a.by]??a.by;match.acts.push(a)}},
   left(i){if(lobby&&lobby.names)notice(`${lobby.names[i]||PN[i]}が抜けました`);if(match&&match.net){match.gone[match.seat[i]??i]=true;refreshUI()}},
@@ -1283,7 +1285,7 @@ const netH={
   error(m){lobby=null;showHome('on');$('hMsg').textContent=m;$('hJoin').disabled=false},
   cursor(i,c){if(match&&match.net)match.rc={i:match.seat[i]??i,c}},
   stamp(i,st){if(match&&match.net)showStamp(st,match.seat[i]??i)},
-  desync(){notice('⚠ 同期ずれを検出しました(結果が端末ごとに違います)')}
+  desync(){notice('⚠ 同期ずれを検出しました(結果が端末ごとに違います)。全員ページを再読み込みして、版をそろえてください')}
 };
 function exitMatchQuiet(){restoreRS();lastWin=null;$('winPop').hidden=true;ui.stamp=null;match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
 $('home').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;
@@ -1323,6 +1325,7 @@ $('hSimG').onchange=e=>{ui.simG=e.target.checked};   // オンラインはいつ
 syncRule();
 function syncBallSel(){$('hB1').value=$('lB1').value=ui.balls[0];$('hB2').value=$('lB2').value=ui.balls[1]}
 syncBallSel();
+window.NET.ver=VERSION+(BUILD!=='dev'?'-'+BUILD:'');   // オンラインで版をそろえる(違う版の人は部屋に入れない)
 $('verT').textContent=$('verM').textContent=`v${VERSION}`+(BUILD!=='dev'?` (${BUILD})`:'');
 $('hOffStart').onclick=()=>{if(match)exitMatch();ui.simG=$('hSimG').checked;startMatch(homeN)};
 $('hCode').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,4)};

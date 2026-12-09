@@ -65,6 +65,9 @@
     c.on('open', () => {
       if (started) { send(c, { t: 'reject', why: 'その部屋は対戦中です' }); setTimeout(() => c.close(), 400); return }
       if (players.length >= MAXP) { send(c, { t: 'reject', why: 'その部屋は満員です' }); setTimeout(() => c.close(), 400); return }
+      // 版が違うと物理や置き方の決まりが違い、同期ずれになる。ホストと同じ版の人だけ入れる
+      const gv = String((c.metadata && c.metadata.ver) || '?');
+      if (gv !== window.NET.ver) { send(c, { t: 'reject', why: `ホストとゲームの版が違います(ホスト ${window.NET.ver}/あなた ${gv})。ページを再読み込みしてから入り直してください` }); setTimeout(() => c.close(), 400); return }
       const nm = String((c.metadata && c.metadata.name) || '').slice(0, 10) || 'ゲスト';
       players.push({ name: nm, conn: c, on: true, seen: Date.now() }); emitLobby();
     });
@@ -100,7 +103,7 @@
     peer = new window.Peer(opts());
     peer.on('open', () => {
       if (g !== gen) return;
-      toHost = peer.connect(PREFIX + code, { reliable: true, metadata: { name } });
+      toHost = peer.connect(PREFIX + code, { reliable: true, metadata: { name, ver: window.NET.ver } });
       let ok = false;
       toHost.on('open', () => { ok = true; hostSeen = Date.now(); heartbeat(g) });
       toHost.on('data', (d) => {
@@ -162,5 +165,5 @@
     try { if (peer) peer.destroy() } catch (e) { }
     peer = null; toHost = null; players = []; isHost = false; started = false; hashes = {};
   }
-  window.NET = { join, start, send: act, hash, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
+  window.NET = { ver: '', join, start, send: act, hash, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
 })();

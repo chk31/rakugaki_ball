@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 
 test.skip(({ browserName, isMobile }) => browserName !== 'chromium' || isMobile, 'WebRTC の自動テストは chromium だけで行う');
 
-async function open(browser, name, code = '7351') {
+async function open(browser, name, code = '7351', ver = null) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   if (process.env.THREE_LOCAL) await page.route(/three\.min\.js/, (r) => r.fulfill({ path: process.env.THREE_LOCAL, contentType: 'application/javascript' }));
@@ -12,10 +12,12 @@ async function open(browser, name, code = '7351') {
   await page.addInitScript(() => { window.__peerOpts = { host: '127.0.0.1', port: 9000, path: '/', secure: false, config: { iceServers: [] } }; });
   await page.goto('/');
   await page.waitForFunction(() => !!window.__lab);
+  if (ver) await page.evaluate((v) => { window.NET.ver = v; }, ver);   // 古い版のまね
   await page.click('[data-go=on]');
   await page.fill('#hName', name);
   await page.fill('#hCode', code);
   await page.click('#hJoin');
+  if (ver) return page;
   await page.waitForSelector('[data-h=lobby]:not([hidden])', { timeout: 20000 });
   return page;
 }
@@ -125,4 +127,12 @@ test('オンラインに CPU を入れられる:人2人+CPU1人の試合が最�
   expect(res[1]).toEqual(res[0]);
   expect(res[0].cpuLines).toBeGreaterThan(0);
   expect(res[0].cpuPut).toBe(true);
+});
+
+test('ホストと版が違う人は部屋に入れない(同期ずれを防ぐ)', async ({ browser }) => {
+  const A = await open(browser, 'ホスト', '7353');
+  const B = await open(browser, 'ふるい', '7353', '0.0.1-old');
+  await expect(B.locator('#hMsg')).toContainText('版が違います', { timeout: 20000 });
+  await expect(B.locator('#hMsg')).toContainText('再読み込み');
+  await expect(A.locator('#lCount')).toHaveText(/^1人/);
 });
