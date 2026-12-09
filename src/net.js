@@ -63,13 +63,15 @@
     const mine = k[0]; if (mine == null) return;
     for (const i in k) if (i !== '0' && k[i].h !== mine.h && !k[i].told) { k[i].told = 1; H.desync(+i, k[i].h0 !== mine.h0) }
   }
+  // 断る:つながった直後はゲスト側の受け取りの用意ができていないことがあるので、少し待って送り、届くまで待ってから切る
+  function reject(c, why) { setTimeout(() => send(c, { t: 'reject', why }), 300); setTimeout(() => { try { c.close() } catch (e) { } }, 2500) }
   function onGuest(c) {
     c.on('open', () => {
-      if (started) { send(c, { t: 'reject', why: 'その部屋は対戦中です' }); setTimeout(() => c.close(), 400); return }
-      if (players.length >= MAXP) { send(c, { t: 'reject', why: 'その部屋は満員です' }); setTimeout(() => c.close(), 400); return }
+      if (started) { reject(c, 'その部屋は対戦中です'); return }
+      if (players.length >= MAXP) { reject(c, 'その部屋は満員です'); return }
       // 版が違うと物理や置き方の決まりが違い、同期ずれになる。ホストと同じ版の人だけ入れる
       const gv = String((c.metadata && c.metadata.ver) || '?');
-      if (gv !== window.NET.ver) { send(c, { t: 'reject', why: `ホストとゲームの版が違います(ホスト ${window.NET.ver}/あなた ${gv})。ページを再読み込みしてから入り直してください` }); setTimeout(() => c.close(), 400); return }
+      if (gv !== window.NET.ver) { reject(c, `ホストとゲームの版が違います(ホスト ${window.NET.ver}/あなた ${gv})。ページを再読み込みしてから入り直してください`); return }
       const nm = String((c.metadata && c.metadata.name) || '').slice(0, 10) || 'ゲスト';
       players.push({ name: nm, conn: c, on: true, seen: Date.now() }); emitLobby();
     });
