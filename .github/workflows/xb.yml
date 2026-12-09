@@ -1,9 +1,7 @@
 name: Cross-browser fuzz
 
 on:
-  workflow_dispatch:
-  push:
-    branches: ['claude/**']
+  workflow_dispatch:   # 必要なときに手で流す(gh api で起動)
 
 jobs:
   xb:
@@ -15,4 +13,4 @@ jobs:
           node-version: 20
       - run: npm ci || npm install
       - run: npx playwright install --with-deps
-      - run: npx playwright test tests/xbrowser.spec.mjs --trace off --reporter=line --workers=4
+      - run: XB=1 npx playwright test tests/xbrowser.spec.mjs --trace off --reporter=line --workers=4

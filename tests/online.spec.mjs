@@ -194,4 +194,10 @@ test('落下の結果が端末ごとにずれても、ゲストはホストの�
   expect(res[1].tally).toEqual(res[0].tally);
   expect(res[0].fixed).toBe(0);
   expect(res[1].fixed).toBe(1);
+  // ホストには、どこが違ったかが届く(落とす前から違う:点と、動かした線)
+  const dg = await A.evaluate(() => (window.__syncDiag || []).map((d) => d.msg));
+  expect(dg.length).toBe(1);
+  expect(dg[0]).toContain('落とす前から違う');
+  expect(dg[0]).toContain('点');
+  expect(dg[0]).toMatch(/違う \d+ line\(pts/);
 });

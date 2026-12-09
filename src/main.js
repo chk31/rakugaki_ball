@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.18.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.18.4',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -567,7 +567,7 @@ const resText=r=>!r?'':r[0]==='g'?PN[+r.slice(1)]+'のゴール':r==='stuck'?'�
 function ensureLive(){if(!live){live={shots:new Map(),before:ui.restore?snap():null,q:[],t:0};guideG.clear();guideKey='';world.done.length=0}}
 function fireNow(st,dr){const b=fire(world,st,dr);SFX.play('shoot',{x:b.x});live.shots.set(b.id,{path:[[b.x,b.y]],step:st,dir:dr});return b}
 const liveBusy=()=>inPlay(world)||(live&&live.q.length>0);
-function liveTick(){live.t++;while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d)}tick(world);trackShots()}
+function liveTick(){live.t++;while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d)}tick(world);trackShots();if(match&&match.net&&match.dropping&&live.t%30===0)(match.tr||(match.tr=[])).push(ballSum(world))}   // オンラインは0.5秒ごとの玉の様子を覚える(同期ずれの調べ用)
 function runInstant(){let n=0;while(liveBusy()&&n<40000){liveTick();n++;world.ev=world.ev.filter(e=>e.t==='boom'||e.t==='break'||e.t==='goal'||e.t==='blast')}consumeEvents(true);settleDone();endAll()}
 function shoot(){
   if(ui.bulkRunning)return;
@@ -599,7 +599,7 @@ function endAll(){
   if(live.before){const t=[...world.tally];restoreSnap(live.before);world.tally=t}
   live=null;world.cs=null;ui.ver++;ui.bulk=null;gcache.clear();vcache.key='';drawBulk();refreshUI();
   if(match&&match.dropping){const ph=match.ph;
-    if(match.net){const h=hashOf(world);match.mine={ph,h,h0:match.h0};window.NET.hash(ph,h,match.h0,match.host?stateOf(world):null);if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
+    if(match.net){const h=hashOf(world);match.mine={ph,h,h0:match.h0,s0:match.s0,s1:stateOf(world),tr:match.tr||[]};window.NET.hash(ph,h,match.h0,match.host?match.mine.s1:null);if(match.host)(match.recs||(match.recs={}))[ph]=match.mine;if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
     enterPhase(ph+1)}
 }
 function drawGhosts(){ghostG.clear();ui.ghosts.forEach((g,i)=>ghostG.add(thickLine(g.pts,new THREE.Color(g.col).getHex(),.25+.08*i)))}
@@ -818,7 +818,7 @@ function applyAct(a){
 // 届いた行動は、玉が落ちている間は待たせて順に適用する。ホストは抜けた人の番を自動でパスする
 function pumpActs(){
   if(!match||live)return;
-  while(match.acts.length&&!live&&match.hold==null)applyAct(match.acts.shift());
+  while(match.acts.length&&!live&&match.hold==null){const a=match.acts.shift();try{applyAct(a)}catch(e){console.error(e);notice('⚠ 内部エラー(同期ずれの原因になります):'+(e&&e.message||e))}}   // 端末だけで起きたエラーは画面に出す(知らせてもらう用)
   const ak=match.autoS||(match.autoS={});
   if(match.net&&window.NET.isHost&&simPh())for(let i=0;i<world.N;i++){const k=turnKey()+':'+i;if(match.gone[i]&&!planned(i)&&!ak[k]){ak[k]=1;window.NET.send({k:'pass',by:i,proxy:1,tk:turnKey()})}}
   if(match.net&&window.NET.isHost&&placePh()&&!simPh()&&match.gone[curPlayer()]){const k=match.ph+':'+match.turn;if(match.autoK!==k){match.autoK=k;window.NET.send({k:'pass',by:curPlayer(),proxy:1,tk:turnKey()})}}
@@ -1066,7 +1066,7 @@ function cpuDuel0(seed,lvs,opt){
 const canDrop=()=>!match.net||match.host;
 function matchDrop(){if(!inMatch()||FLOW[match.ph].k!=='drop'||match.dropping||live||!canDrop())return;act({k:'drop',ph:match.ph,by:match.net?match.me:0})}
 function startDrop(){
-  match.dropping=true;cancelPend();if(match.net)match.h0=hashOf(world);   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
+  match.dropping=true;cancelPend();if(match.net){match.h0=hashOf(world);match.s0=stateOf(world);match.tr=[]}   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
   ensureLive();live.before=null;const n=dropN(match.ph),g=match.gap;
   // 落とす位置は試合の種から決める(同じ種なら同じ位置。行動ログからの再現にも使える)
   for(let i=0;i<n;i++)live.q.push({t:live.t+i*g,s:Math.min(32,Math.floor(rng(match.seed,match.ph,i,1)*33)),d:rng(match.seed,match.ph,i,2)<.5?-1:1});
@@ -1289,6 +1289,12 @@ const netH={
   stamp(i,st){if(match&&match.net)showStamp(st,match.seat[i]??i)},
   // ホスト:ゲスト i の落下の結果が違った(ゲストの側でホストの結果にそろえる)。pre は落とす前の盤面から違っていたか
   desync(i,pre){if(!match||!match.net)return;const s=match.seat[i]??i;notice(`⚠ ${pname(s)}の端末で同期ずれ(${pre?'置いた盤面':'玉の動き'})。ホストの結果にそろえました`)},
+  // ホスト:ずれたゲストの中身。自分の同じ落下の記録と比べ、何が違ったかを出す(window.__syncDiag にも残す)
+  diag(i,d){if(!match||!match.net||!d)return;const m=match.recs&&match.recs[d.ph];if(!m)return;const who=pname(match.seat[i]??i);
+    let msg;if(d.h0!==m.h0){const df=stDiff(d.s0,m.s0);msg='落とす前から違う:'+(df.slice(0,3).join('、')||'?')}
+    else{let k=0;while(k<m.tr.length&&k<d.tr.length&&m.tr[k]===d.tr[k])k++;msg='落下の '+(k*.5).toFixed(1)+'秒目から玉の動きが違う';if(k>=m.tr.length||k>=d.tr.length)msg+='(記録の長さ '+m.tr.length+'/'+d.tr.length+')'}
+    (window.__syncDiag||(window.__syncDiag=[])).push({who,ph:d.ph,msg,guest:d,host:m});console.warn('同期ずれの調べ:',who,'落下',d.ph,msg,stDiff(d.s1,m.s1));
+    notice(`⚠ ${who}の端末のずれ:${msg}`)},
   // ゲスト:ホストの落下の結果。まだ自分の落下が終わっていなければ、終わったときに比べる
   sync(ph,h,h0,st){if(!match||!match.net||match.host)return;(match.hs||(match.hs={}))[ph]={h,h0,s:st};
     if(match.hold===ph){const r=syncFix(ph);if(r){match.hold=null;if(r===2)enterPhase(match.ph)}}}   // そろえたあとの盤面で今の段階を始め直す(手番の順や置けるギミックをそろえる)
@@ -1300,16 +1306,19 @@ const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return q}),n:w.nextId,t:w
 // 落下 ph のホストの結果が届いていれば比べて、違えばそろえる。まだ届いていなければ 0、同じなら 1、そろえたら 2
 function syncFix(ph){const z=match.hs&&match.hs[ph],m=match.mine;if(!z||!m||m.ph!==ph)return 0;delete match.hs[ph];
   if(z.h!==m.h&&z.s){const pre=z.h0!==m.h0;
-    console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,syncDiff(world,z.s));
+    console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,stDiff(m.s1,z.s));
+    window.NET.diag({ph,h0:m.h0,h:m.h,s0:m.s0,s1:m.s1,tr:m.tr});   // ホストで何が違ったかを調べられるよう、こちらの中身を送る
     world.pieces=z.s.p;world.nextId=z.s.n;world.tally=z.s.t;world.tick=z.s.k;world.gc=z.s.gc||undefined;world.balls=[];world.cs=null;
     clearPieceObjs();changed();drawFace();ui.ghosts=[];drawGhosts();
     match.fixed=(match.fixed||0)+1;
     notice('⚠ 同期ずれ('+(pre?'置いた盤面':'玉の動き')+')があったので、ホストの結果にそろえました'+(hashOf(world)===z.h?'':'(そろえきれませんでした)'));return 2}
   return 1}
-// 何が違っていたか(調べる用。コンソールに出す)
-function syncDiff(w,s){const out=[];if(w.tally.join()!==s.t.join())out.push('点 '+w.tally.join()+' → '+s.t.join());if(w.nextId!==s.n)out.push('nextId '+w.nextId+' → '+s.n);if(w.tick!==s.k)out.push('tick '+w.tick+' → '+s.k);
-  const A=new Map(w.pieces.map(p=>[p.id,p])),B=new Map(s.p.map(p=>[p.id,p]));
-  for(const[id,p]of A){const q=B.get(id);if(!q)out.push('こちらだけ '+id+' '+p.kind);else{const{_f,...a}=p;if(JSON.stringify(a)!==JSON.stringify(q))out.push('違う '+id+' '+p.kind)}}
+// 玉の様子のハッシュ(0.5秒ごと。同期ずれのとき、どこから分かれたかを見る)
+const ballSum=w=>{const t=JSON.stringify([w.balls.map(b=>[b.id,b.x,b.y,b.vx,b.vy]),w.tally]);let h=0x811c9dc5;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(36)};
+// 2つの盤面の中身 a(こちら)と b(ホスト)の違い(調べる用)
+function stDiff(a,b){const out=[];if(!a||!b)return out;if(a.t.join()!==b.t.join())out.push('点 '+a.t.join()+'/'+b.t.join());if(a.n!==b.n)out.push('nextId '+a.n+'/'+b.n);if(a.k!==b.k)out.push('tick '+a.k+'/'+b.k);
+  const A=new Map(a.p.map(p=>[p.id,p])),B=new Map(b.p.map(p=>[p.id,p]));
+  for(const[id,p]of A){const q=B.get(id);if(!q)out.push('ゲストだけ '+id+' '+p.kind);else{const ks=Object.keys({...p,...q}).filter(k=>JSON.stringify(p[k])!==JSON.stringify(q[k]));if(ks.length)out.push('違う '+id+' '+p.kind+'('+ks.join(',')+')')}}
   for(const[id,q]of B)if(!A.has(id))out.push('ホストだけ '+id+' '+q.kind);return out}
 function exitMatchQuiet(){restoreRS();lastWin=null;$('winPop').hidden=true;ui.stamp=null;match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
 $('home').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;

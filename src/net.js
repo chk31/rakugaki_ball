@@ -78,6 +78,7 @@
       players[i].seen = Date.now();
       if (d.t === 'act') hostAct(i, d.a);
       else if (d.t === 'hash') hostHash(i, d.ph, d.h, d.h0);
+      else if (d.t === 'diag') H.diag(i, d.d);
       else if (d.t === 'stamp') { const m = { t: 'stamp', i, s: d.s }; players.forEach((p, j) => { if (j !== i && p.conn && p.on) send(p.conn, m) }); H.stamp(i, d.s) }
       else if (d.t === 'cur') { const m = { t: 'cur', i, c: d.c }; players.forEach((p, j) => { if (j !== i && p.conn && p.on) send(p.conn, m) }); H.cursor(i, d.c) }
     });
@@ -105,7 +106,8 @@
     peer = new window.Peer(opts());
     peer.on('open', () => {
       if (g !== gen) return;
-      toHost = peer.connect(PREFIX + code, { reliable: true, metadata: { name, ver: window.NET.ver } });
+      // serialization:'json':PeerJS の標準(binary)は小数を Math.log で詰めるため、ブラウザによって値が変わることがある。JSON なら必ず同じ値になる
+      toHost = peer.connect(PREFIX + code, { reliable: true, serialization: 'json', metadata: { name, ver: window.NET.ver } });
       let ok = false;
       toHost.on('open', () => { ok = true; hostSeen = Date.now(); heartbeat(g) });
       toHost.on('data', (d) => {
@@ -161,6 +163,8 @@
   function stamp(st) { if (isHost) bcast({ t: 'stamp', i: 0, s: st }); else send(toHost, { t: 'stamp', s: st }) }
   // 落下が終わったときの盤面。ホストは自分の盤面の中身 st も配り、ゲストは結果が違えばそれにそろえる(main.js の netH.sync)
   function hash(ph, h, h0, st) { if (isHost) { bcast({ t: 'sync', ph, h, h0, s: st }); hostHash(0, ph, h, h0) } else send(toHost, { t: 'hash', ph, h, h0 }) }
+  // ずれたゲストが、自分の中身をホストへ送る(調べる用)
+  function diag(d) { if (!isHost) send(toHost, { t: 'diag', d }) }
   function leave() {
     gen++; clearInterval(beat); hostSeen = 0;
     try { if (toHost) toHost.close() } catch (e) { }
@@ -168,5 +172,5 @@
     try { if (peer) peer.destroy() } catch (e) { }
     peer = null; toHost = null; players = []; isHost = false; started = false; hashes = {};
   }
-  window.NET = { ver: '', join, start, send: act, hash, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
+  window.NET = { ver: '', join, start, send: act, hash, diag, cursor, stamp, leave, get isHost() { return isHost }, get code() { return code }, get online() { return players.filter(p => p.on).length } };
 })();

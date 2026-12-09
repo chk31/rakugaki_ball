@@ -176,8 +176,8 @@
     last[name] = t; voices[name] = (voices[name] || 0) + 1;
     setTimeout(() => { voices[name]--; }, 300);
     opt = opt || {};
-    const o = out(opt.x != null ? (opt.x / 540 * 2 - 1) * 0.6 : 0);
-    SOUNDS[name](t + 0.005, o, opt);
+    // 音の失敗(端末ごとの WebAudio の違い)で、呼んだ側の処理(試合の行動の適用など)が途中で止まらないようにする
+    try { const x = +opt.x, o = out(Number.isFinite(x) ? (x / 540 * 2 - 1) * 0.6 : 0); SOUNDS[name](t + 0.005, o, opt); } catch (e) { }
   }
 
   window.SFX = {

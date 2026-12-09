@@ -2,6 +2,7 @@
 // (CI の xb.yml で chromium / firefox / webkit / iPhone を流して、ログを見比べる)
 import { test } from '@playwright/test';
 test('xbrowser fuzz', async ({ page, browserName, isMobile }) => {
+  test.skip(!process.env.XB, 'XB=1 のときだけ(CI の xb.yml)');
   test.setTimeout(300_000);
   if (process.env.THREE_LOCAL) await page.route(/three\.min\.js/, (r) => r.fulfill({ path: process.env.THREE_LOCAL, contentType: 'application/javascript' }));
   await page.goto('/');
