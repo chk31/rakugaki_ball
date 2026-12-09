@@ -925,3 +925,22 @@ test('α・Ζ:バンパーのようにはじくが点は入らない。同じ玉
   expect(r.bump).toEqual([true, 0]);
   expect(r.near[0]).toContain('近すぎ'); expect(r.near[1]).toContain('近すぎ'); expect(r.near[2]).toBe('');
 });
+
+test('メッセージのログ:エラーやお知らせが時刻つきでたまり、試合中もメニューの「ログ」で見られる(コピー・消去もできる)', async ({ page }) => {
+  await page.evaluate(() => { const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0 }); });
+  await page.evaluate(() => { setTimeout(() => { throw new Error('テスト用のエラー1'); }, 0); });
+  await page.waitForTimeout(200);
+  await expect(page.locator('#wtabs [data-s="log"]')).toHaveClass(/alert/);   // 見ていないエラーがあると印
+  await page.click('#menuB');
+  await page.click('#wtabs [data-s="log"]');
+  const log = page.locator('#mLog');
+  await expect(log).toContainText('テスト用のエラー1');
+  await expect(log.locator('.lg.err')).toHaveCount(1);
+  await expect(log.locator('.lg i').first()).toHaveText(/^\d\d:\d\d:\d\d$/);
+  await expect(page.locator('#wtabs [data-s="log"]')).not.toHaveClass(/alert/);
+  // 開いている間に増えたものもすぐ出る(新しい順)
+  await page.evaluate(() => { setTimeout(() => { throw new Error('テスト用のエラー2'); }, 0); });
+  await expect(log.locator('.lg').first()).toContainText('テスト用のエラー2');
+  await page.click('#logClear');
+  await expect(log).toContainText('まだありません');
+});

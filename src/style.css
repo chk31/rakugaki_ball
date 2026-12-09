@@ -321,3 +321,13 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .rrow input[type=text]{font:inherit;font-weight:800;border:2px solid var(--ink);border-radius:9px;padding:3px 7px;background:#fff;color:var(--ink);width:11em;min-width:0}
 .rnote{margin:-3px 0 0;font-size:11.5px;line-height:1.45;color:var(--mute)}
 .rnote .err{color:#d6284e}
+
+/* メッセージのログ */
+.logL{display:flex;flex-direction:column;gap:4px;margin-top:8px;font-size:12.5px;line-height:1.45}
+.logL .lg{border:2px solid var(--ink);border-radius:10px;padding:4px 8px;background:var(--card);word-break:break-all}
+.logL .lg i{font-style:normal;font-weight:800;margin-right:6px;color:#8a91b8}
+.logL .lg.bad{background:#fff4d6}
+.logL .lg.warn{background:#ffe3ea}
+.logL .lg.err{background:#ffd0da;border-color:#d6284f}
+#wtabs button.alert{position:relative}
+#wtabs button.alert::after{content:'';position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:#ff4d6d;border:1.5px solid var(--ink)}

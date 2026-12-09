@@ -201,4 +201,7 @@ test('落下の結果が端末ごとにずれても、ゲストはホストの�
   expect(dg[0]).toContain('落とす前から違う');
   expect(dg[0]).toContain('点');
   expect(dg[0]).toMatch(/違う \d+ line\(pts/);
+  // 両方のログに、同期ずれの中身が残る
+  for (const p of [A, B]) await p.evaluate(() => { document.getElementById('menuB').click(); document.querySelector('#wtabs [data-s="log"]').click(); });
+  for (const p of [A, B]) await expect(p.locator('#mLog')).toContainText('同期ずれの中身');
 });

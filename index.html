@@ -15,10 +15,14 @@
     <div id="view"></div>
     <div class="win" id="win" hidden>
       <div class="winHead">
-        <div class="wtabs" id="wtabs"><button data-s="match">試合</button><button data-s="shoot">発射</button><button data-s="bulk">検証</button><button data-s="board">盤面</button><button data-s="phys">物理</button><button data-s="dex">図鑑</button><button data-s="save">保存</button></div>
+        <div class="wtabs" id="wtabs"><button data-s="match">試合</button><button data-s="shoot">発射</button><button data-s="bulk">検証</button><button data-s="board">盤面</button><button data-s="phys">物理</button><button data-s="dex">図鑑</button><button data-s="log">ログ</button><button data-s="save">保存</button></div>
         <button class="btn x" id="winClose" aria-label="閉じる">×</button>
       </div>
       <div class="winBody">
+        <div data-s="log" hidden>
+          <div class="row" style="margin-top:0"><span class="sub grow" style="margin:0">メッセージのログ(新しい順)</span><button class="btn" id="logCopy">コピー</button><button class="btn" id="logClear">消す</button></div>
+          <div class="logL" id="mLog"></div>
+        </div>
         <div data-s="dex" hidden>
           <div class="dex" id="mDex"></div>
         </div>

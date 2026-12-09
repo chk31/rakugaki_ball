@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.18.4',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.18.5',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -643,9 +643,17 @@ function icon(t){
 /* 向き:バンパー・ゲート・トンネルは ui.ang(R120 の番号、0=横)、大砲は ui.canV(60=真左〜90=真上〜120=真右)。
    1目盛り=3°、ボタンとキーは5目盛り(15°)ずつ */
 function rotate(d,steps){const g=GIM[ui.tool];if(!g)return;if(g.aim)ui.canV=Math.max(60,Math.min(120,ui.canV+d*(steps||5)));else if(g.rot)ui.ang=A120(ui.ang+d*(steps||5));else return;previewKey='';vcache.key='';refreshUI()}
+/* メッセージのログ:お知らせ・置けない理由・端末で起きたエラー・同期ずれの中身を時刻つきでためる(メニューの「ログ」で見られる。最新 300 件) */
+const msgLog=[];
+function logMsg(m,k){const d=new Date(),t=[d.getHours(),d.getMinutes(),d.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+  msgLog.push({t,m:String(m),k:k||'info'});if(msgLog.length>300)msgLog.shift();
+  const pane=document.querySelector('.winBody>[data-s="log"]');if(pane&&!pane.hidden&&!$('win').hidden)renderLog();else if(k==='err'||k==='warn'){const b=document.querySelector('#wtabs [data-s="log"]');if(b)b.classList.add('alert')}}
+function renderLog(){const el=document.getElementById('mLog');if(!el)return;el.innerHTML=msgLog.length?msgLog.slice().reverse().map(e=>`<div class="lg ${e.k}"><i>${e.t}</i>${esc(e.m)}</div>`).join(''):'<p class="note">まだありません</p>'}
+addEventListener('error',e=>logMsg('エラー:'+(e.message||e)+(e.filename?` (${String(e.filename).split('/').pop().split('?')[0]}:${e.lineno})`:''),'err'));
+addEventListener('unhandledrejection',e=>logMsg('エラー:'+((e.reason&&e.reason.message)||e.reason),'err'));
 // 置けない理由などのエラーだけを短く表示する(通常の案内は出さない)
 function setHint(m){const el=$('hint');el.textContent=m;el.hidden=!m}
-let toastT=0;function setStatus(m,bad,soft){if(!bad||soft)return;SFX.play('bad');const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},1800)}
+let toastT=0;function setStatus(m,bad,soft){if(!bad||soft)return;logMsg(m,'bad');SFX.play('bad');const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},1800)}
 // 得点はゴールに描くので、得点・人数・ずらしが変わったときだけ盤面の絵を描き直す
 let scoreKey='';function syncScores(){const k=world.N+'|'+world.shift+'|'+world.go+'|'+RS.flare+'|'+RS.sideG+'|'+(GIM[ui.tool]&&GIM[ui.tool].faceKey?GIM[ui.tool].faceKey():0)+'|'+!!(match&&match.done)+'|'+(match?exclKey(world):'');if(k!==scoreKey)drawFace()}
 function buildParams(){$('params').innerHTML=PARAMS.map(([k,lab,unit,mn,mx,st])=>`<label class="rng"><span>${lab}</span><input type="range" data-k="${k}" min="${mn}" max="${mx}" step="${st}"><output data-o="${k}"></output></label>`).join('')}
@@ -818,7 +826,7 @@ function applyAct(a){
 // 届いた行動は、玉が落ちている間は待たせて順に適用する。ホストは抜けた人の番を自動でパスする
 function pumpActs(){
   if(!match||live)return;
-  while(match.acts.length&&!live&&match.hold==null){const a=match.acts.shift();try{applyAct(a)}catch(e){console.error(e);notice('⚠ 内部エラー(同期ずれの原因になります):'+(e&&e.message||e))}}   // 端末だけで起きたエラーは画面に出す(知らせてもらう用)
+  while(match.acts.length&&!live&&match.hold==null){const a=match.acts.shift();try{applyAct(a)}catch(e){console.error(e);logMsg('行動の適用中のエラー:'+String(e&&e.stack||e).split('\n').slice(0,3).join(' ← '),'err');notice('⚠ 内部エラー(同期ずれの原因になります):'+(e&&e.message||e))}}   // 端末だけで起きたエラーは画面に出す(知らせてもらう用)
   const ak=match.autoS||(match.autoS={});
   if(match.net&&window.NET.isHost&&simPh())for(let i=0;i<world.N;i++){const k=turnKey()+':'+i;if(match.gone[i]&&!planned(i)&&!ak[k]){ak[k]=1;window.NET.send({k:'pass',by:i,proxy:1,tk:turnKey()})}}
   if(match.net&&window.NET.isHost&&placePh()&&!simPh()&&match.gone[curPlayer()]){const k=match.ph+':'+match.turn;if(match.autoK!==k){match.autoK=k;window.NET.send({k:'pass',by:curPlayer(),proxy:1,tk:turnKey()})}}
@@ -1260,7 +1268,7 @@ let homeN=2,lobby=null;   // lobby:{names,me,host}
 function showHome(scr){$('home').hidden=!scr;if(!scr)return;if(scr==='dex')$('hDex').innerHTML=dexHTML();openSheet(null);document.querySelectorAll('#home [data-h]').forEach(el=>el.hidden=el.dataset.h!==scr);
   if(scr==='on'){try{$('hName').value=$('hName').value||localStorage.getItem(LSN)||'';$('hCode').value=$('hCode').value||localStorage.getItem(LSC)||''}catch(e){}$('hJoin').disabled=false}
   syncCpuSel()}
-function notice(m){const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},2600)}
+function notice(m){logMsg(m,/^⚠/.test(m)?'warn':'info');const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},2600)}
 function goHome(){
   if(live)return setStatus('玉が落ち終わるまで待ってください',true);
   if(match&&match.net&&inMatch()&&!confirm('オンライン対戦から抜けますか?'))return;
@@ -1293,7 +1301,7 @@ const netH={
   diag(i,d){if(!match||!match.net||!d)return;const m=match.recs&&match.recs[d.ph];if(!m)return;const who=pname(match.seat[i]??i);
     let msg;if(d.h0!==m.h0){const df=stDiff(d.s0,m.s0);msg='落とす前から違う:'+(df.slice(0,3).join('、')||'?')}
     else{let k=0;while(k<m.tr.length&&k<d.tr.length&&m.tr[k]===d.tr[k])k++;msg='落下の '+(k*.5).toFixed(1)+'秒目から玉の動きが違う';if(k>=m.tr.length||k>=d.tr.length)msg+='(記録の長さ '+m.tr.length+'/'+d.tr.length+')'}
-    (window.__syncDiag||(window.__syncDiag=[])).push({who,ph:d.ph,msg,guest:d,host:m});console.warn('同期ずれの調べ:',who,'落下',d.ph,msg,stDiff(d.s1,m.s1));
+    (window.__syncDiag||(window.__syncDiag=[])).push({who,ph:d.ph,msg,guest:d,host:m});{const df=stDiff(d.s1,m.s1);console.warn('同期ずれの調べ:',who,'落下',d.ph,msg,df);logMsg(`同期ずれの中身(${who}・落下${d.ph}):落とす前 ${stDiff(d.s0,m.s0).join(' / ')||'同じ'} | 落下後 ${df.join(' / ')||'同じ'}`,'err')}
     notice(`⚠ ${who}の端末のずれ:${msg}`)},
   // ゲスト:ホストの落下の結果。まだ自分の落下が終わっていなければ、終わったときに比べる
   sync(ph,h,h0,st){if(!match||!match.net||match.host)return;(match.hs||(match.hs={}))[ph]={h,h0,s:st};
@@ -1306,7 +1314,7 @@ const stateOf=w=>({p:w.pieces.map(p=>{const{_f,...q}=p;return q}),n:w.nextId,t:w
 // 落下 ph のホストの結果が届いていれば比べて、違えばそろえる。まだ届いていなければ 0、同じなら 1、そろえたら 2
 function syncFix(ph){const z=match.hs&&match.hs[ph],m=match.mine;if(!z||!m||m.ph!==ph)return 0;delete match.hs[ph];
   if(z.h!==m.h&&z.s){const pre=z.h0!==m.h0;
-    console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,stDiff(m.s1,z.s));
+    {const df=stDiff(m.s1,z.s);console.warn('同期ずれ:落下',ph,pre?'(落とす前の盤面から違っていた)':'(落下中に分かれた)','ホスト',z.h,'こちら',m.h,df);logMsg(`同期ずれの中身(落下${ph}・${pre?'落とす前から':'落下中に'}違う):${df.join(' / ')||'?'}`,'err')}
     window.NET.diag({ph,h0:m.h0,h:m.h,s0:m.s0,s1:m.s1,tr:m.tr});   // ホストで何が違ったかを調べられるよう、こちらの中身を送る
     world.pieces=z.s.p;world.nextId=z.s.n;world.tally=z.s.t;world.tick=z.s.k;world.gc=z.s.gc||undefined;world.balls=[];world.cs=null;
     clearPieceObjs();changed();drawFace();ui.ghosts=[];drawGhosts();
@@ -1567,8 +1575,13 @@ $('viewSeg').onclick=e=>{const v=e.target.dataset.v;if(v)setView(v)};
 // ダブルタップ・ピンチでの拡大を防ぐ(iOS Safari は user-scalable=no を無視するため)
 for(const ev of['dblclick','gesturestart'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
 let sheetOpen=null;
-function openSheet(s){sheetOpen=s;if(s==='dex')$('mDex').innerHTML=dexHTML();$('win').hidden=!sheetOpen;if(s)ui.winTab=s;document.querySelectorAll('.winBody>[data-s]').forEach(el=>el.hidden=el.dataset.s!==sheetOpen);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));$('menuB').classList.toggle('y',!!sheetOpen);fit();if(sheetOpen==='bulk')drawBulk()}
-$('menuB').onclick=()=>openSheet(sheetOpen?null:ui.winTab);$('winClose').onclick=()=>openSheet(null);
+function openSheet(s){sheetOpen=s;if(s==='dex')$('mDex').innerHTML=dexHTML();if(s==='log'){renderLog();const b=document.querySelector('#wtabs [data-s="log"]');if(b)b.classList.remove('alert')}$('win').hidden=!sheetOpen;if(s)ui.winTab=s;document.querySelectorAll('.winBody>[data-s]').forEach(el=>el.hidden=el.dataset.s!==sheetOpen);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));$('menuB').classList.toggle('y',!!sheetOpen);fit();if(sheetOpen==='bulk')drawBulk()}
+$('menuB').onclick=()=>openSheet(sheetOpen?null:ui.winTab);
+// ログのコピー(版と端末の情報をつけて。知らせてもらう用)と消去
+$('logCopy').onclick=()=>{const t=`らくがきボール ${VERSION}-${BUILD} / ${navigator.userAgent}\n`+msgLog.map(e=>`${e.t} [${e.k}] ${e.m}`).join('\n');
+  const done=()=>notice('ログをコピーしました'),alt=()=>{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done()}catch(e){}ta.remove()};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,alt);else alt()};
+$('logClear').onclick=()=>{msgLog.length=0;renderLog()};$('winClose').onclick=()=>openSheet(null);
 $('wtabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)openSheet(b.dataset.s)});
 new ResizeObserver(fit).observe(view);new ResizeObserver(fit).observe($('bottom'));new ResizeObserver(fit).observe($('banner'));
 
