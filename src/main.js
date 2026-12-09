@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.14.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.15.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -81,7 +81,7 @@ function dividerShapes(N){const a=[],e=SG()>0?1:0;for(let i=1-e;i<N+e;i++){const
 const gOwn=(w,s)=>w.go?w.go[s]:(s+w.shift)%w.N,gSlot=(w,seat)=>{for(let s=0;s<w.N;s++)if(gOwn(w,s)===seat)return s;return 0};
 const validPerm=(o,N)=>Array.isArray(o)&&o.length===N&&[...o].sort((a,b)=>a-b).every((v,i)=>v===i)?o.map(v=>v|0):null;
 function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:[0,0,0,0],ev:[],done:[],tick:0,shot:0,seed:12345,cs:null}}
-const copyPiece=p=>isLine(p)?{...p,pts:p.pts.map(q=>[q[0],q[1]]),hp:p.hp.slice()}:{...p,st:{...p.st}};   // トンネルの通り道 st.pts は置いたあと変わらないので共有してよい
+const copyPiece=p=>isLine(p)?{...p,pts:p.pts.map(q=>[q[0],q[1]]),hp:p.hp.slice()}:{...p,st:GIM[p.kind]&&GIM[p.kind].cp?GIM[p.kind].cp(p.st):{...p.st}};   // 状態の中に書き換わる配列があるギミックは cp で写す(蔦の耐久)   // トンネルの通り道 st.pts は置いたあと変わらないので共有してよい
 function cloneWorld(w){return{N:w.N,shift:w.shift,go:w.go,kinds:w.kinds,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
@@ -94,8 +94,8 @@ const ckey=s=>s.pid*4096+(s.ci!=null?s.ci:4095);
 function jit(b,u,J){if(!(J>0))return;const L=Math.sqrt(b.vx*b.vx+b.vy*b.vy);if(L<1e-9)return;const e=(u*2-1)*J,x=b.vx-b.vy*e,y=b.vy+b.vx*e,L2=Math.sqrt(x*x+y*y);b.vx=x*L/L2;b.vy=y*L/L2}
 function dmg(p,ci,v){if(ci!=null){if(p.hp[ci]>0)p.hp[ci]-=v}else p.hp-=v}
 function hit(w,b,p,s,cx,cy){
-  dmg(p,s.ci,RS.hitDmg);
-  const g=GIM[p.kind];if(g&&g.hit)g.hit(w,b,p);
+  if(!s.nodmg)dmg(p,s.ci,RS.hitDmg);   // nodmg:耐久をギミック自身が区切りごとに持つもの(蔦)
+  const g=GIM[p.kind];if(g&&g.hit)g.hit(w,b,p,s);
   w.ev.push({t:'hit',pid:p.id,x:cx,v:Math.sqrt(b.vx*b.vx+b.vy*b.vy)});
 }
 function resolve(w,b,s){
@@ -169,7 +169,8 @@ function explode(w,b){
     if(isLine(p)){let best=null;for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],c=p.pts[i+1],ex=b.x-a[0],ey=b.y-a[1],lim=R+SEGL+LR+4;if(ex*ex+ey*ey>lim*lim)continue;
         const d=Math.max(0,ptSeg(b.x,b.y,a[0],a[1],c[0],c[1])-LR);if(d<=R){const v=boomDmg(d);if(p.hp[i]-v<=0)broke=true;p.hp[i]-=v;if(!best||v>best.v)best={t:'dmg',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2,v}}}
       if(best)w.ev.push(best)}   /* 線は一番強く当たった所にだけダメージの数字を出す */
-    else{const sh=gimShapes(p);if(!sh.length)continue;let d=1e9;for(const s of sh)d=Math.min(d,Math.max(0,ptShape(b.x,b.y,s)));if(d<=R){const v=boomDmg(d);p.hp-=v;w.ev.push({t:'dmg',x:p.x,y:p.y,v})}}
+    else{{const g=GIM[p.kind];if(g&&g.hurt){g.hurt(w,p,(x,y,m)=>{const dx=x-b.x,dy=y-b.y,d=Math.max(0,Math.sqrt(dx*dx+dy*dy)-m);return d<=R?boomDmg(d):0});continue}}   // 区切りごとに壊れるギミック(蔦)
+      const sh=gimShapes(p);if(!sh.length)continue;let d=1e9;for(const s of sh)d=Math.min(d,Math.max(0,ptShape(b.x,b.y,s)));if(d<=R){const v=boomDmg(d);p.hp-=v;w.ev.push({t:'dmg',x:p.x,y:p.y,v})}}
   }
   // 爆発で線を壊した玉は得点の倍率が boomM 倍(1回の爆発につき1回。何区切り壊しても同じ)
   if(broke&&RS.boomM>1){b.val*=RS.boomM;w.ev.push({t:'boomx',x:b.x,y:b.y,v:b.val,m:RS.boomM})}

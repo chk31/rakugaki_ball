@@ -12,7 +12,9 @@
      fp(p)           占める場所:カプセル [ax,ay,bx,by,半径] の列(重なり・範囲の判定)
      shapes(p)       当たり判定の形(C/S、{pid} を付ける)。なければ当たらない(通過で反応するものなど)
      grab(w,b,p,cx,cy) 形に触れた玉をつかむなら true(はね返さない)
-     hit(w,b,p)      形に当たったとき(得点など)
+     hit(w,b,p,s)    形に当たったとき(得点など)。s は当たった形(区切りごとに耐久を持つものは s に印を付けておく)
+     hurt(w,p,at)    爆発・火・ドリルなどの範囲のダメージを自分で受ける(at(x,y,太さ)=その点へのダメージ)。ないときは中心で受けて耐久が減る
+     cp(st)          複製するときの状態の写し方(状態の中に書き換わる配列があるとき)
      broke(w,p)      壊れたとき(耐久が0以下になったティックの終わり、取り除く前)。玉やギミックを足してよい
      pass(w,b,p)     通過の判定。毎サブステップ、玉ごとに盤面の配置順で呼ぶ。true を返すとそれ以降のギミックは見ない
      tick(w,p)       毎ティックの始め(配置順)
@@ -42,7 +44,8 @@ const gateLim=()=>H*(1-RS.gateLow)-GATE_UP;                 // これより下(y
 const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
 const FAN_R=13,FAN_L=260,FAN_W=44,FAN_A=4200;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500よりずっと強い)
 const SPLIT_V=160,SPLIT_MAX=120;                           // 分裂ゲート:左右に分ける速さ、盤面の玉の数の上限(これ以上は割れない)
-const BH_R=110,BH_A=5600,BH_DRAG=.985,BH_CORE=34,BH_FP=22,BH_MAX=3,BH_STAY=240;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限、引力圏に続けてこれだけいたら吸い込む(サブステップ=1秒)
+const BH_R=110,BH_A=5600,BH_DRAG=.985,BH_CORE=34,BH_FP=22,BH_MAX=3,BH_STAY=240,BH_VK=.2,BH_VMAX=3,BH_BOOM=50;   // …、点1つごとに強くなる割合と上限(倍)、何個吸い込んだら爆発するか
+   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限、引力圏に続けてこれだけいたら吸い込む(サブステップ=1秒)
 const COIN_R=12,COIN_V=5,COIN_N=3;                        // コイン:半径、玉に足す点、試合で最初に置く数
 const HID_INK=200,HID_MIN=24;                              // かくれ線:引ける長さの上限と最短(px)
 /* かくれ線の形の条件:点は 12px ごと(線と同じ)、盤面の範囲の中、道のりは HID_MIN〜HID_INK、始点は置く位置 */
@@ -58,11 +61,23 @@ const ONI_B=18,ONI_T=150,ONI_ON=50,ONI_L=150,ONI_W=18;     // 鬼の首:頭の�
 const oniOn=t=>t%ONI_T>=ONI_T-ONI_ON;                      // 盤面のティック数 t のとき、火を吹いているか
 const ONI_DMG=1;                                           // 鬼の首の火:火の中の線(区切りごと)とギミックに、毎ティックこれだけダメージ(1回の火で50)
 /* 火の帯に入っている線の区切り・ギミックを焼く。線は区切りの両端と真ん中、ギミックは中心で見る(太さのぶん帯を広げる)。自分自身と、当たり判定のないギミックは焼かない */
-function oniBurn(w,p){const d=dirOf(p.a),pt={x:0,y:0},inF=(x,y,m)=>{pt.x=x;pt.y=y;return inBand(pt,p,d,ONI_L,ONI_W+m)};
-  for(const q of w.pieces){if(q===p)continue;
-    if(isLine(q)){for(let i=0;i<q.hp.length;i++){if(q.hp[i]<=0)continue;const a=q.pts[i],c=q.pts[i+1];if(inF(a[0],a[1],LR)||inF(c[0],c[1],LR)||inF((a[0]+c[0])/2,(a[1]+c[1])/2,LR))q.hp[i]-=ONI_DMG}}
-    else if(gimShapes(q).length&&inF(q.x,q.y,12))q.hp-=ONI_DMG}}
+function oniBurn(w,p){const d=dirOf(p.a),pt={x:0,y:0};wreck(w,p,(x,y,m)=>{pt.x=x;pt.y=y;return inBand(pt,p,d,ONI_L,ONI_W+m)?ONI_DMG:0})}
 const OW_H=26,OW_T=4;                                      // 一方通行の柵:長さの半分、柵の太さ(半分)
+const AG_R=80,AG_K=1.8;                                    // 反重力ゾーン:円の半径、上向きの力(重力の何倍。1より大きいと正味で上向き)
+const BTN_R=14,UFO_MIN=5,UFO_MAX=10,DR_W=18;               // ボタン(UFO・ドリル)の半径、UFO で降る玉の数、ドリルの穴の幅の半分(18=玉の直径。穴の幅は玉2つ分の36px。BR は main.js にあるのでここでは数で書く)
+const VINE_R=BH_R,VINE_HP=20,VINE_SPD=.2,VINE_B=8,VSEED=0x5eed;   // 草の種:蔦の広がる半径(ブラックホールと同じ)、区切りの耐久、伸びる速さ(px/ティック)、枝の数、形を決める種
+const VINE_GMAX=Math.ceil(VINE_R/VINE_SPD);                  // 伸びきるまでのティック数
+const vineR=p=>Math.min(VINE_R,p.st.g*VINE_SPD);            // 今の蔦の届く半径
+/* 蔦の形:中心から VINE_B 本の枝を、12px ごとに少しずつ曲げながら VINE_R まで伸ばす(位置だけから決まる。盤面の外へ出たら止める)。
+   区切りは [ax,ay,bx,by,中心からの距離](距離が今の半径以下になったら生える) */
+function vineGen(x,y){const seg=[];for(let k=0;k<VINE_B;k++){let a=Math.floor(k*120/VINE_B+rng(VSEED,x,y,k)*8),px=x,py=y;
+  for(let s=0;s<16;s++){a+=Math.floor(rng(VSEED,x*31+k,y,s)*7)-3;const d=dirOf(a),nx=Math.round(px+d[0]*SEGL),ny=Math.round(py+d[1]*SEGL),dx=nx-x,dy=ny-y,dd=Math.sqrt(dx*dx+dy*dy);
+    if(dd>VINE_R)break;const c=clampPt(nx,ny);if(Math.abs(c[0]-nx)>1||Math.abs(c[1]-ny)>1)break;seg.push([px,py,nx,ny,Math.round(dd)]);px=nx;py=ny}}return seg}
+/* まわりを壊す共通の道具:at(x,y,太さ) がその点へのダメージ(0 なら届かない)。線は区切りの両端と真ん中、当たり判定のあるギミックは中心で見る。
+   区切りごとに壊れるギミック(蔦)は自分の hurt で受ける。self は壊さない */
+function wreck(w,self,at){for(const q of w.pieces){if(q===self)continue;
+  if(isLine(q)){for(let i=0;i<q.hp.length;i++){if(q.hp[i]<=0)continue;const a=q.pts[i],c=q.pts[i+1],v=Math.max(at(a[0],a[1],LR),at(c[0],c[1],LR),at((a[0]+c[0])/2,(a[1]+c[1])/2,LR));if(v>0)q.hp[i]-=v}}
+  else{const g=GIM[q.kind];if(g&&g.hurt)g.hurt(w,q,at);else if(gimShapes(q).length){const v=at(q.x,q.y,12);if(v>0)q.hp-=v}}}}
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
 const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
 const hasExit=p=>p.st.pts.length>1;   // トンネルの道に出口があるか
@@ -202,22 +217,27 @@ const GIM={
 
   /* ブラックホール:半径 BH_R の中の玉を中心へ引き寄せる(少し減速させるので渦を巻いて落ちる)。中心(BH_CORE)まで来た玉と、引力圏に BH_STAY サブステップ続けていた玉は、置いた人のゴールの真上(発射レールの高さ)から落とし直す。
      1つの玉は BH_MAX 回まで(それ以降は引き寄せるだけ)。当たり判定なし */
-  hole:{name:'ブラックホール',desc:'まわりの玉を渦を巻くように吸い寄せる。吸い込んだ玉は、置いた人のゴールの真上から落とし直す(1つの玉につき3回まで)。',
+  hole:{name:'ブラックホール',desc:'まわりの玉を渦を巻くように吸い寄せる(点の高い玉ほど強く)。吸い込んだ玉は、置いた人のゴールの真上から落とし直す(1つの玉につき3回まで)。50個吸い込むと爆発して、まわりを壊す。',
+    init:(x,y,ex)=>({n:ex&&ex.n>0?Math.min(BH_BOOM,ex.n|0):0}),reset(p){p.st.n=0},
     fp:p=>[[p.x,p.y,p.x,p.y,BH_FP]],
     pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;
       if(d2>=BH_R*BH_R){if(b.bhp===p.id)b.bhp=0;return false}
       if((b.bh|0)>=BH_MAX)return false;   // 吸い込まれる回数を使い切った玉は、もう引き寄せない(中心にたまって動けなくならないように)
       b.bht=b.bhp===p.id?(b.bht|0)+1:1;b.bhp=p.id;const d=Math.sqrt(d2);
       if(d<BH_CORE||b.bht>=BH_STAY){const nx=Math.round(goalMid(w,p.owner));w.ev.push({t:'hole',x:p.x,y:p.y,nx,ny:RAILY,p:p.owner});   // 中心に来たか、引力圏に長くいたら吸い込む(線に引っかかって止まらないように)
-        b.x=nx;b.y=RAILY;b.vx=0;b.vy=RS.drop;b.bh=(b.bh|0)+1;b.bhp=0;b.bht=0;b.hs=b.age;b.pt=[];b.ct=[];return true}
-      if(d>1e-9){const k=BH_A*DT*(1-d/BH_R);b.vx=b.vx*BH_DRAG+dx/d*k;b.vy=b.vy*BH_DRAG+dy/d*k}return false},   // 引き寄せながら少しずつ減速させ、渦を巻いて落ちていくように
+        b.x=nx;b.y=RAILY;b.vx=0;b.vy=RS.drop;b.bh=(b.bh|0)+1;b.bhp=0;b.bht=0;b.hs=b.age;b.pt=[];b.ct=[];
+        if(++p.st.n>=BH_BOOM&&p.hp>0){p.hp=0;wreck(w,p,(qx,qy,m)=>{const ex=qx-p.x,ey=qy-p.y;return Math.sqrt(ex*ex+ey*ey)-m<=BH_R?999:0});   // 吸い込みすぎて爆発:引力圏の中の線とギミックを壊し、玉を外へ飛ばす
+          for(const o of w.balls){if(o===b||o.dead||!free(o))continue;const ox=o.x-p.x,oy=o.y-p.y,od=Math.sqrt(ox*ox+oy*oy);if(od<BH_R&&od>1e-9){o.vx+=ox/od*RS.boomV;o.vy+=oy/od*RS.boomV}}
+          w.ev.push({t:'bhBoom',x:p.x,y:p.y})}
+        return true}
+      if(d>1e-9){const k=BH_A*DT*(1-d/BH_R)*Math.min(BH_VMAX,1+(b.val-1)*BH_VK);b.vx=b.vx*BH_DRAG+dx/d*k;b.vy=b.vy*BH_DRAG+dy/d*k}return false},   // 引き寄せながら少しずつ減速させ、渦を巻いて落ちていくように
     view({ol,p,add,ghost,base}){ // 黒い穴と、回る降着円盤
       const core=add(M(new THREE.SphereGeometry(1.5,20,14),ghost?base:toon('#140f2a'),ol));core.position.z=.6;core.scale.z=.35;
       const ring=add(new THREE.Mesh(new THREE.RingGeometry(1.8,BH_R/10,48,1),ghost?base:new THREE.MeshBasicMaterial({color:'#7b5cff',transparent:true,opacity:.16,depthWrite:false,side:THREE.DoubleSide})));ring.position.z=.06;ring.renderOrder=2;
       const disk=add(new THREE.Mesh(new THREE.TorusGeometry(2.3,.32,8,40),ghost?base:toon(p.owner>=0?PC[p.owner]:'#7b5cff')));disk.position.z=.8;
       const arms=[];for(let i=0;i<3;i++){const a=add(new THREE.Mesh(new THREE.TorusGeometry(3.6+i*1.6,.08,4,40,Math.PI*.7),ghost?base:new THREE.MeshBasicMaterial({color:'#b9a6ff',transparent:true,opacity:.6})));a.position.z=.3;arms.push(a)}
-      return()=>{const t=performance.now()/1000;disk.rotation.z=t*3;arms.forEach((a,i)=>{a.rotation.z=-t*(1.6-i*.35)+i*2})}},
-    fx:{hole(e){boom(e.x,e.y);floaty(e.nx,e.ny+24,'↓','#7b5cff');SFX.play('tunIn',{x:e.x})}},
+      return()=>{const t=performance.now()/1000,f=(p.st.n|0)/BH_BOOM;disk.rotation.z=t*3*(1+f*2);arms.forEach((a,i)=>{a.rotation.z=-t*(1.6-i*.35)+i*2});const s=1+f*.7+(f>.8?Math.sin(t*20)*.08:0);core.scale.set(s,s,.35*s)}},   // 吸い込んだ数が爆発に近づくほど中心が膨らみ、震える
+    fx:{hole(e){boom(e.x,e.y);floaty(e.nx,e.ny+24,'↓','#7b5cff');SFX.play('tunIn',{x:e.x})},bhBoom(e){for(let i=0;i<6;i++)boom(e.x+(Math.random()-.5)*160,e.y+(Math.random()-.5)*160);debris(e.x,e.y,'#7b5cff',30);floaty(e.x,e.y-30,'ドカーン!','#7b5cff');SFX.play('boom',{x:e.x})}},
     icon:(c,st)=>`<circle cx="20" cy="20" r="15" fill="#7b5cff" opacity=".25"/><path d="M20 6 A14 14 0 0 1 34 20" stroke="${c}" stroke-width="3" fill="none"/><path d="M20 34 A14 14 0 0 1 6 20" stroke="${c}" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="8" fill="#140f2a" ${st}/>`},
 
   /* コイン(ステージギミック):試合の始めに盤面が置く。最初に触れた玉の点に COIN_V を足して消える。当たり判定なし */
@@ -341,7 +361,78 @@ const GIM={
       const bar=add(localCap(e[0][0]*10,-e[0][1]*10,e[1][0]*10,-e[1][1]*10,3,mat,ol));bar.position.z=.6;
       const n=[-d[1],d[0]];for(const s of[-.5,.5]){const ar=add(M(new THREE.CircleGeometry(.75,3),ghost?mat:toon('#ffd23f'),ol));const ax=e[0][0]+(e[1][0]-e[0][0])*(.5+s*.6),ay=e[0][1]+(e[1][1]-e[0][1])*(.5+s*.6);ar.position.set(ax+n[0]*1.1,ay-n[1]*1.1,.9);ar.rotation.z=Math.atan2(-n[1],n[0])}},   // 通れる向きを指す三角
     hint:'一方通行の柵:矢印の向きにだけ通れる',
-    icon:(c,st)=>`<rect x="4" y="22" width="32" height="6" rx="3" fill="${c}" ${st}/><path d="M20 20 V6 M13 12 L20 5 L27 12" stroke="#1d2550" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M20 30 V38" stroke="#e8455a" stroke-width="3" stroke-dasharray="2 3"/>`}
+    icon:(c,st)=>`<rect x="4" y="22" width="32" height="6" rx="3" fill="${c}" ${st}/><path d="M20 20 V6 M13 12 L20 5 L27 12" stroke="#1d2550" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M20 30 V38" stroke="#e8455a" stroke-width="3" stroke-dasharray="2 3"/>`},
+
+  /* 反重力ゾーン:半径 AG_R の円の中では重力が逆向きになる(玉に上向きの力 g×AG_K を足す。正味で上へ g×(AG_K-1))。速い玉は抜けるが、遅い玉ははね上げられる */
+  antig:{name:'反重力ゾーン',desc:'円の中は重力が逆向きになり、玉が上へ押し上げられる。速い玉は通り抜けるが、遅い玉ははね返される。',
+    fp:p=>[[p.x,p.y,p.x,p.y,LG_FP]],
+    pass(w,b,p){if(b.proj)return false;const dx=b.x-p.x,dy=b.y-p.y;if(dx*dx+dy*dy<AG_R*AG_R)b.vy-=RS.g*AG_K*DT;return false},
+    view({p,add,ghost,base}){ // うっすら赤紫の円と、速く昇る矢印
+      const disc=add(new THREE.Mesh(new THREE.CircleGeometry(AG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#ffb3e6',transparent:true,opacity:.25,depthWrite:false,side:THREE.DoubleSide})));disc.position.z=.3;disc.renderOrder=2;
+      const rim=add(new THREE.Mesh(new THREE.RingGeometry(AG_R/10-.2,AG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#e64fb0',transparent:true,opacity:.75,depthWrite:false})));rim.position.z=.32;rim.renderOrder=2;
+      const ar=[];for(let i=0;i<5;i++){const m=new THREE.Mesh(new THREE.CircleGeometry(.45,3),ghost?base:new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.85,depthWrite:false}));m.rotation.z=Math.PI/2;m.position.z=.34;m.renderOrder=3;add(m);ar.push([m,(i*.37)%1,((i*2.7)%1)*1.2-.6])}
+      return()=>{const t=performance.now()/1000,R=AG_R/10;for(const[m,o,x]of ar){const u=(t*.7+o)%1,yy=-R*.8+u*R*1.6;m.position.x=x*R*Math.sqrt(Math.max(0,1-(yy/R)**2));m.position.y=yy;if(!ghost)m.material.opacity=.85*Math.sin(u*Math.PI)}}},
+    hint:'反重力ゾーン:円の中は重力が逆向き',
+    icon:()=>`<circle cx="20" cy="20" r="15" fill="#ffb3e6" stroke="#e64fb0" stroke-width="2.5"/><path d="M20 30 V10 M13 17 L20 10 L27 17 M13 25 L20 18 L27 25" stroke="#1d2550" stroke-width="3" fill="none" stroke-linecap="round"/>`},
+
+  /* UFOボタン:玉が当たると押されて消え、置いた人のゴールの上端のあちこちから、UFO_MIN〜UFO_MAX 個の玉(1点ずつ)を落とす(個数は盤面の種から) */
+  ufo:{name:'UFOボタン',desc:'玉が当たると(1回だけ)、置いた人のゴールの上から5〜10個の玉(1点ずつ)が降ってくる。',
+    init:()=>({used:0}),reset(p){p.st.used=0},
+    fp:p=>[[p.x,p.y,p.x,p.y,BTN_R+3]],
+    shapes:p=>[C(p.x,p.y,BTN_R,{pid:p.id})],
+    hit(w,b,p){if(p.st.used)return;p.st.used=1;p.hp=0;const n=UFO_MIN+Math.min(UFO_MAX-UFO_MIN,Math.floor(rng(w.seed,p.id,b.id,77)*(UFO_MAX-UFO_MIN+1)));
+      const s=gSlot(w,p.owner),x0=goalX(w.N,s)+BR+3,gw=goalW(w.N)-2*BR-6;
+      for(let k=0;k<n;k++){const q=addBall(w,Math.round(x0+rng(w.seed,p.id,k,78)*gw),DIVY-24-(k%3)*20,0,RS.drop);q.hs=0}
+      w.ev.push({t:'ufo',x:p.x,y:p.y,n,gx:goalX(w.N,s)+goalW(w.N)/2,p:p.owner})},
+    view({ol,p,add,mat,ghost}){ // 空飛ぶ円盤の形のボタン(ドームと、まわりの光)
+      const piv=add(new THREE.Group());piv.position.z=1.3;
+      const disk=M(new THREE.CylinderGeometry(BTN_R/10*1.15,BTN_R/10*.7,.55,24),ghost?mat:toon('#c9d2e8'),ol);disk.rotation.x=Math.PI/2;piv.add(disk);
+      const dome=M(new THREE.SphereGeometry(BTN_R/10*.6,16,10,0,Math.PI*2,0,Math.PI/2),mat,ol);dome.rotation.x=Math.PI/2;dome.position.z=.25;piv.add(dome);
+      const lights=[];for(let i=0;i<6;i++){const l=M(new THREE.SphereGeometry(.17,8,6),ghost?mat:toon('#ffd23f'));const a=i*Math.PI/3;l.position.set(Math.cos(a)*BTN_R/10*.95,Math.sin(a)*BTN_R/10*.95,.1);piv.add(l);lights.push(l)}
+      return()=>{const t=performance.now()/1000;piv.rotation.z=t*1.5;piv.position.z=1.3+Math.sin(t*3)*.15;lights.forEach((l,i)=>l.visible=((t*6+i)|0)%2===0)}},
+    fx:{ufo(e){boom(e.x,e.y);beam(e.gx,PC[e.p]||'#ffd23f',true);floaty(e.gx,DIVY-60,'UFO! +'+e.n,'#7b5cff');SFX.play('canFire',{x:e.x})}},
+    hint:'UFOボタン:当たると自分のゴールに玉が降る',
+    icon:(c,st)=>`<ellipse cx="20" cy="24" rx="16" ry="6" fill="#c9d2e8" stroke="#1d2550" stroke-width="2.5"/><path d="M11 22 A9 9 0 0 1 29 22 Z" fill="${c}" ${st}/><circle cx="10" cy="25" r="1.8" fill="#ffd23f"/><circle cx="20" cy="27" r="1.8" fill="#ffd23f"/><circle cx="30" cy="25" r="1.8" fill="#ffd23f"/><path d="M14 31 L11 38 M26 31 L29 38" stroke="#7b5cff" stroke-width="2" opacity=".7"/>`},
+
+  /* ドリルボタン:玉が当たると押されて消え、真下にゴールまで、玉2つ分の幅(DR_W×2)の穴を掘る(線とギミックを壊す) */
+  drill:{name:'ドリルボタン',desc:'玉が当たると(1回だけ)、真下にゴールまで玉2つ分の幅の穴を掘る。間の線やギミックは壊れる。',
+    init:()=>({used:0}),reset(p){p.st.used=0},
+    fp:p=>[[p.x,p.y,p.x,p.y,BTN_R+3]],
+    shapes:p=>[C(p.x,p.y,BTN_R,{pid:p.id})],
+    hit(w,b,p){if(p.st.used)return;p.st.used=1;p.hp=0;const x=p.x,y0=p.y-BTN_R;
+      wreck(w,p,(qx,qy,m)=>Math.abs(qx-x)-m<DR_W&&qy+m>=y0&&qy-m<=GOALY?999:0);w.ev.push({t:'drill',x,y0,y1:GOALY})},
+    view({ol,p,add,mat,ghost,base,cx,cy}){ // 丸いボタンの上にドリルの刃。真下に掘る範囲をうっすら示す
+      const piv=add(new THREE.Group());piv.position.z=1;
+      const btn=M(new THREE.CylinderGeometry(BTN_R/10,BTN_R/10*1.1,.6,24),mat,ol);btn.rotation.x=Math.PI/2;piv.add(btn);
+      const bit=M(new THREE.ConeGeometry(.75,1.9,6),ghost?mat:toon('#b8c0d8'),ol);bit.rotation.x=-Math.PI/2;bit.position.z=1.3;piv.add(bit);
+      const len=(GOALY-cy)/10,lane=add(new THREE.Mesh(new THREE.PlaneGeometry(DR_W*2/10,len),ghost?base:new THREE.MeshBasicMaterial({color:'#8a5a2b',transparent:true,opacity:.1,depthWrite:false})));lane.position.set(0,-len/2,.07);lane.renderOrder=2;
+      return()=>{bit.rotation.y=performance.now()/1000*6}},
+    fx:{drill(e){for(let y=e.y0;y<e.y1;y+=40)debris(e.x,y,'#8a5a2b',4);boom(e.x,e.y0);floaty(e.x,e.y0-16,'ドリル!','#8a5a2b');SFX.play('boom',{x:e.x})}},
+    hint:'ドリルボタン:当たると真下に穴を掘る',
+    icon:(c,st)=>`<circle cx="20" cy="29" r="9" fill="${c}" ${st}/><path d="M14 22 L20 3 L26 22 Z" fill="#b8c0d8" stroke="#1d2550" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 15 L24 13 M17 10 L23 9" stroke="#1d2550" stroke-width="1.8"/>`},
+
+  /* 草の種:置いたところから、時間(盤面のティック)がたつにつれ、まわりに蔦をゆっくり伸ばす(半径 VINE_R=ブラックホールと同じまで)。
+     蔦は線と同じ当たり判定で、区切りごとに耐久 VINE_HP(当たる・爆発・火・ドリルで減る)。種そのものには当たらない */
+  seed:{name:'草の種',desc:'時間がたつにつれ、まわりにゆっくり蔦を伸ばす(ブラックホールと同じ大きさまで)。蔦は線と同じように玉をはね返すが、耐久は20しかない。',
+    init(x,y,ex){const seg=vineGen(x,y),vh=ex&&Array.isArray(ex.vh)&&ex.vh.length===seg.length?ex.vh.map(v=>Math.min(VINE_HP,+v||0)):seg.map(()=>VINE_HP);return{g:ex&&ex.g>0?Math.min(VINE_GMAX,ex.g|0):0,seg,vh}},
+    cp:st=>({...st,vh:st.vh.slice()}),
+    reset(p){p.st.g=0;p.st.vh=p.st.seg.map(()=>VINE_HP)},
+    fp:p=>[[p.x,p.y,p.x,p.y,10]],
+    tick(w,p){if(p.st.g<VINE_GMAX)p.st.g++},
+    shapes(p){const r=vineR(p),o=[],S0=p.st.seg;for(let i=0;i<S0.length;i++){const q=S0[i];if(q[4]<=r&&p.st.vh[i]>0)o.push(S(q[0],q[1],q[2],q[3],LR,{pid:p.id,vi:i,nodmg:1}))}return o},
+    hit(w,b,p,s){if(s&&s.vi!=null){p.st.vh[s.vi]-=RS.hitDmg;if(p.st.vh[s.vi]<=0){const q=p.st.seg[s.vi];w.ev.push({t:'vine',x:(q[0]+q[2])/2,y:(q[1]+q[3])/2})}}},
+    hurt(w,p,at){const r=vineR(p),S0=p.st.seg;for(let i=0;i<S0.length;i++){const q=S0[i];if(q[4]>r||p.st.vh[i]<=0)continue;const v=Math.max(at(q[0],q[1],LR),at(q[2],q[3],LR),at((q[0]+q[2])/2,(q[1]+q[3])/2,LR));
+      if(v>0){p.st.vh[i]-=v;if(p.st.vh[i]<=0)w.ev.push({t:'vine',x:(q[0]+q[2])/2,y:(q[1]+q[3])/2})}}},
+    view({ol,p,add,mat,ghost,base,cx,cy}){ // 種と芽。蔦は伸びた所・切れていない所だけ見せる(置く前の見本では伸びきった形を薄く)
+      const sd=add(M(new THREE.SphereGeometry(.75,12,8),ghost?mat:toon('#8a5a2b'),ol));sd.scale.set(1,1.3,.6);sd.position.z=.5;
+      const lf=add(M(new THREE.SphereGeometry(.45,10,6),ghost?mat:toon('#5ccf6b'),ol));lf.scale.set(1.6,.6,.3);lf.position.set(.4,.6,1);
+      const vm=ghost?base:toon('#3fae5a'),ms=p.st.seg.map(q=>{const m=add(localCap(q[0]-cx,q[1]-cy,q[2]-cx,q[3]-cy,LR,vm,ghost?false:ol));m.position.z=.4;return m});
+      const lim=add(new THREE.Mesh(new THREE.RingGeometry(VINE_R/10-.12,VINE_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#3fae5a',transparent:true,opacity:.35,depthWrite:false})));lim.position.z=.08;lim.renderOrder=2;
+      if(ghost)return;
+      return()=>{const r=vineR(p);ms.forEach((m,i)=>{m.visible=p.st.seg[i][4]<=r&&p.st.vh[i]>0})}},
+    fx:{vine(e){debris(e.x,e.y,'#3fae5a',5)}},
+    hint:'草の種:時間がたつと蔦が広がる',
+    icon:(c,st)=>`<path d="M20 34 C20 24 12 22 8 14 M20 30 C22 20 30 18 33 10 M20 34 C18 26 26 24 28 30" stroke="#3fae5a" stroke-width="3.5" fill="none" stroke-linecap="round"/><ellipse cx="20" cy="33" rx="6" ry="4" fill="${c}" ${st}/><ellipse cx="12" cy="13" rx="4" ry="2.5" fill="#5ccf6b" transform="rotate(-35 12 13)"/>`}
 };
 /* 範囲に力をかけるギミックの共通部分:玉が向き d の帯(長さ L、半幅 hw)の中にいるか */
 const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*d[1]+ry*d[0];return u>0&&u<L&&v<hw&&v>-hw};

@@ -767,3 +767,27 @@ test('×3ゲートを置けない範囲の線は、盤面の下1/3の位置か�
   expect(r[1]).toContain('点線より下');
   expect(r[2]).toBe(250);
 });
+
+test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の種・ブラックホール(点の高い玉ほど強く、50個で爆発)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, o = {};
+    const run = (w, n) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; w.done.length = 0; } return ev; };
+    { const f = (on) => { const w = L.newWorld(2); if (on) w.pieces.push(L.makePiece(w, 'antig', 0, 270, 400, 0)); const b = L.addBall(w, 270, 340, 0, 0); run(w, 40); return b.y; }; o.antig = [f(true), f(false)]; }
+    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'ufo', 0, 270, 400, 1)); L.addBall(w, 270, 350, 0, 200); const ev = run(w, 400); const n = ev.filter((e) => e.t === 'ufo').map((e) => e.n); o.ufo = [n.length, n[0] >= 5 && n[0] <= 10, w.tally[1] === n[0], w.pieces.length]; }
+    { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'drill', 0, 270, 300, 0)); const ln = L.makeLine(w, L.strokeOf([[200, 500], [340, 500]]), 1), far = L.makeLine(w, L.strokeOf([[60, 600], [150, 600]]), 1); w.pieces.push(ln, far);
+      L.addBall(w, 270, 250, 0, 200); run(w, 30); o.drill = [w.pieces.some((q) => q.kind === 'drill'), ln.hp.some((v) => v <= 0), ln.hp.some((v) => v > 0), far.hp.every((v) => v > 0)]; }
+    { const w = L.newWorld(2); const s = L.makePiece(w, 'seed', 0, 270, 400, 0); w.pieces.push(s); const sh = () => L.GIM.seed.shapes(s).length, n0 = sh(); for (let k = 0; k < 300; k++) L.tick(w); const n1 = sh(); for (let k = 0; k < 400; k++) L.tick(w);
+      const c = L.cloneWorld(w); c.pieces[0].st.vh[0] = -5;   // 複製の蔦を切っても元は切れない
+      const b = L.addBall(w, 270, 300, 0, 0); run(w, 60); o.seed = [n0, n1 > 0 && n1 < s.st.seg.length, sh() >= s.st.seg.length - 2, s.st.vh[0] > 0, Math.min(...s.st.vh) < 20, b.y < 400]; }
+    { const g0 = L.RS.g; L.RS.g = 0; const pull = (v) => { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'hole', 0, 270, 400, 0)); const b = L.addBall(w, 350, 400, 0, 0); b.val = v; run(w, 6); return 350 - b.x; };
+      const p1 = pull(1), p9 = pull(9);
+      const w = L.newWorld(2), h = L.makePiece(w, 'hole', 0, 270, 400, 0); w.pieces.push(h); const ln = L.makeLine(w, L.strokeOf([[200, 450], [340, 450]]), 1); w.pieces.push(ln); h.st.n = 49; L.addBall(w, 270, 380, 0, 0); const ev = run(w, 30); L.RS.g = g0;
+      o.hole = [p9 > p1 * 2, ev.some((e) => e.t === 'bhBoom'), w.pieces.length]; }
+    return o;
+  });
+  expect(r.antig[0]).toBeLessThan(r.antig[1] - 200);
+  expect(r.ufo).toEqual([1, true, true, 0]);
+  expect(r.drill).toEqual([false, true, true, true]);
+  expect(r.seed).toEqual([0, true, true, true, true, true]);
+  expect(r.hole).toEqual([true, true, 0]);
+});
