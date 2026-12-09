@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.16.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.16.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -1341,8 +1341,9 @@ function moveStroke(q){const s=ui.stroke;if(s.stop)return;const[x,y]=clampPt(q.x
     if(s.bad&&n>1&&stopAt(s,n,pts=>validate(world,makeLine({nextId:-1},pts,ui.owner))))s.bad='';draftKey=''}}
 /* なぞっている途中で置けなくなったら(ほかのギミックに重なる・ゴールを塞ぐなど)、置ける最後の点で止める。n は今回の動きの前の点の数(そこまでは置けた)。
    止めたら true(そのあとは伸ばさない)。最初の区切りから置けないときは止めない(灰色のまま) */
+const gimHit=c=>world.pieces.some(p=>!isLine(p)&&blocks(c,p));   // ギミックどうしの重なり
 function stopAt(s,n,err){let k=s.pts.length;while(k>n&&err(s.pts.slice(0,k)))k--;if(k===s.pts.length)return false;if(k<2&&err(s.pts.slice(0,Math.max(k,2))))return false;
-  s.pts.length=k;s.len=lenOf(s.pts);const z=s.pts[k-1];s.fx=z[0];s.fy=z[1];s.stop=true;setStatus('ここで止めました(この先は置けません)',true);return true}
+  s.pts.length=k;s.len=lenOf(s.pts);const z=s.pts[k-1];s.fx=z[0];s.fy=z[1];s.stop=true;return true}
 function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;if(q&&!s.stop){const[x,y]=clampPt(q.x,q.y),n=s.pts.length;strokeEnd(s,x,y,strokeLim());if(s.pts.length>n&&n>1&&validate(world,makeLine({nextId:-1},s.pts,ui.owner)))s.pts.length=n}   // 離した所の最後の点で置けなくなるなら、その点は足さない
   if(s.pts.length<2)return;const p=makeLine({nextId:-1},s.pts,ui.owner),m=validate(world,p);if(m){setStatus('引けません:'+m,true);return}
   if(match){if(!penPh()||!myTurn())return;ui.draft.push(p.pts);SFX.play('place',{x:p.pts[0][0]});refreshUI();return}
@@ -1359,7 +1360,7 @@ renderer.domElement.addEventListener('pointerdown',e=>{if(!placing()||live)retur
 renderer.domElement.addEventListener('pointermove',e=>{const q=toBoard(e);
   if(ui.stroke){if(q)moveStroke(q);return}
   if(ui.tdrag){if(q&&!ui.tdrag.stop){const[x,y]=clampPt(q.x,q.y);const pg=pathOf(ui.tool),td=ui.tdrag,n=td.pts.length;if(pg&&strokeAdd(td,x,y,pg.ink())&&!td.full){td.full=true;setStatus(pg.full(pg.ink()),true)}
-    if(td.pts.length!==n&&n>=1)stopAt(td,Math.max(n,2),pts=>pts.length<2?'':validate(world,pathCand(pts),true));   // 口の重なり・はみ出しの直前で止める(短すぎるのはまだ伸ばせるので見ない)
+    if(td.pts.length!==n&&n>=1)stopAt(td,Math.max(n,2),pts=>pts.length>1&&gimHit(pathCand(pts)));   // ほかのギミックに重なる直前で止める(線との重なりやはみ出しでは止めず、そのまま伸ばせる)
     ui.tpath=td.pts;ui.hover=q}return}
   if(e.pointerType==='mouse'){ui.hover=q;ui.touchPrev=null;return}
   const d=ui.drag;if(!d||!q)return;const dx=q.x-d.sx,dy=q.y-d.sy;if(!d.moved&&dx*dx+dy*dy<64)return;d.moved=true;

@@ -794,6 +794,12 @@ test('線とトンネルは、ほかのギミックに重なる直前で止ま�
   expect(line.length).toBe(1);
   expect(line[0][1]).toBeLessThan(300 - 12);   // バンパーの手前で止まる
   expect(tun).toEqual([[true, true]]);
+  // トンネルは線では止まらない:縦の線をまたいで、その先まで引ける(止めたことの文字も出さない)
+  await page.evaluate(() => { const L = window.__lab, w = L.world; w.pieces.length = 0; w.pieces.push(L.makeLine(w, L.strokeOf([[300, 200], [300, 450]]), 1)); L.ui.tool = 'tunnel'; L.ui.tab = 'g'; L.changed(); });
+  await drag([[150, 300], [250, 300], [420, 300]]);
+  const t2 = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => p.st.x2));
+  expect(t2.length).toBe(1); expect(t2[0]).toBeGreaterThan(330);
+  expect(await page.locator('body').textContent()).not.toContain('止めました');
 });
 
 test('試合の流れ:文字列で指定でき、書き方が正しくなければ標準', async ({ page }) => {
