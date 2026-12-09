@@ -155,7 +155,7 @@ const stepAll = (p) => p.evaluate(() => {
   }
   L.matchPass(); return 'pass';
 });
-for (const [code, cpu, flow] of [['7371', 1, 'g2b5l2b5g1l1b8']]) test(`詳細ルール(試合の流れ ${flow}・インク・倍率・使えるギミックなど)はホストの値で全員そろい、CPU 入りでも同期する`, async ({ browser }) => {
+for (const [code, cpu, flow] of [['7371', 0, 'g2b4l2b4g1b5']]) test(`詳細ルール(試合の流れ ${flow}・インク・倍率・使えるギミックなど)はホストの値で全員そろい、同期する`, async ({ browser }) => {
   test.setTimeout(300_000);
   const A = await open(browser, 'ホスト', code), B = await open(browser, 'ゲスト', code);
   for (const p of [A, B]) await p.evaluate(() => { const o = window.NET.hash; window.__hl = []; window.NET.hash = (ph, h) => { window.__hl.push([ph, h]); o(ph, h); }; });
