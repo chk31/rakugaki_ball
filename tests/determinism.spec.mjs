@@ -377,7 +377,8 @@ test('CPU:同時配置のギミックは先読みで決めておき、番が来�
     L.startMatch(2); const m = L.match, t0 = performance.now(), sl = (t) => new Promise((f) => setTimeout(f, t));
     while (m.ph === 0 && performance.now() - t0 < 30000) { if (!L.isCpu(L.curPlayer())) L.matchPass(); await sl(30); }
     // ギミックの段階:人(先手)が考えている間に、CPU の先読みが終わる
-    const ph = m.ph, first = L.curPlayer(); await sl(4000);
+    const ph = m.ph, first = L.curPlayer(), t1 = performance.now();
+    while (!Object.values(m.pre).every((J) => J.res !== undefined) && performance.now() - t1 < 30000) await sl(100);   // 先読みが終わるまで待つ(遅い端末では数秒かかる)
     const ready = Object.values(m.pre).every((J) => J.res !== undefined);
     L.matchPass(); const tTurn = performance.now();
     while (m.plans[1] === undefined && m.ph === 1 && performance.now() - tTurn < 10000) await sl(10);
