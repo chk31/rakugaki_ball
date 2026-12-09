@@ -6,7 +6,7 @@ const W=540,H=840,BR=9,RAILY=40,GOALY=780,DIVY=770,GY0=120,GYB=690;
 const DT=1/240,SUB=4,PI=3.141592653589793;
 /* 線:半径 LR の丸い棒をつないだもの。SEGL(px)ごとに区切り、区切りごとに耐久を持つ(爆発や大砲で一部だけ壊れる) */
 const LR=4,SEGL=12,STROKE_MAX=2000;
-const RS0={g:1500,eBlock:0.35,eWall:0.3,eBall:0.6,fr:0.02,airPct:0.05,vmax:900,inherit:150,drop:60,ink:300,lineHp:100,bump:600,gateM:3,canV:600,canBrk:3,tunV:500,boomV:450,boomR:60,dmgMax:60,dmgMin:30,stuckT:120,hitDmg:1,flare:1,sideG:.125,tunInk:300,gateLow:1/3,bumpJit:.1,canJit:.05,boomM:2};
+const RS0={g:1500,eBlock:0.35,eWall:0.3,eBall:0.6,fr:0.02,airPct:0.05,vmax:900,inherit:150,drop:60,ink:300,lineHp:100,bump:600,gateM:3,canV:600,canBrk:3,tunV:500,boomV:450,boomR:60,dmgMax:60,dmgMin:30,stuckT:120,hitDmg:1,flare:1,sideG:.125,tunInk:250,gateLow:1/3,bumpJit:.1,canJit:.05,boomM:2};
 const RS=Object.assign({stuckD:6,boomMax:5,push:300,life:1800},RS0);
 const PARAMS=[['g','重力','',300,3000,50],['eBlock','玉と線の反発','',0,1,.05],['eWall','玉と外壁の反発','',0,1,.05],['eBall','玉同士の反発','',0,1,.05],['fr','衝突時の摩擦','',0,.3,.01],['airPct','空気抵抗','%',0,1,.01],['vmax','玉の最高速度','',300,1500,50],['inherit','発射台の横流れ','',0,400,10],['drop','発射の初速(下向き)','',0,400,10],['ink','1回に引ける線の長さ','px',60,1200,20],['lineHp','線の耐久(12pxごと)','',10,300,10],['bump','バンパーで弾く速さ','',200,1000,20],['gateM','ゲートの倍率','倍',2,5,1],['canV','大砲の弾の速さ','',200,1500,50],['canBrk','大砲の弾が壊す線の数(12pxごと)','個',1,30,1],['tunV','トンネルで運ぶ速さ','',200,1000,50],['boomV','爆発で飛ぶ速さ','',100,900,10],['boomR','爆風の半径','px',20,150,5],['dmgMax','爆風ダメージ(中心)','',0,200,5],['dmgMin','爆風ダメージ(端)','',0,200,5],['stuckT','停止とみなす時間','tick',30,240,10],['hitDmg','接触ダメージ','',0,20,1],['flare','盤面の下辺の幅(上辺の何倍)','倍',1,1.5,.05],['sideG','左右の端のやり直しゴールの幅(下辺の何分の1)','',0,.25,.025],['tunInk','トンネルの長さの上限(なぞった道のり)','px',60,1200,20],['gateLow','×3ゲートを置けない下側の範囲(盤面の高さの何倍)','倍',0,.6,.01],['bumpJit','バンパーで跳ね返る向きのブレ(0.1≒±6°)','',0,.5,.01],['canJit','大砲の撃ち出す向きのブレ(0.05≒±3°)','',0,.3,.01],['boomM','爆発で線を壊した玉の得点の倍率(1=なし)','倍',1,5,1]];
 const air=()=>1-RS.airPct/100;
@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.13.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.14.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -256,7 +256,16 @@ let world=newWorld(2);
 const ui={simG:true,coins:true,basic:false,cpuN:0,cpuLv:1,cpuTy:0,ord:[0,1],ordRnd:true,lOrd:[],lOrdRnd:true,gord:[0,1],gordRnd:false,lGord:[],lGordRnd:false,balls:[15,30],tool:'pen',ang:0,canV:90,offTimer:true,owner:0,mode:'timing',sweepT:3,swStep:0,swDir:1,swAcc:0,pos:16,dir:1,guide:'none',speed:.5,restore:false,hover:null,touchPrev:null,ghosts:[],ver:0,bulk:null,bulkRunning:false,rndN:12,tab:'t',rdN:10,rdGap:18,winTab:'match',drag:null,stroke:null,draft:[],view:(()=>{try{return localStorage.getItem('tamatori-rakugaki-view')==='flat'?'flat':'persp'}catch(e){return'persp'}})()};
 let undoS=[],redoS=[],live=null,vcache={key:'',msg:''};
 /* 試合の流れ:what は置くもの(t=線/g=ギミック)、rounds は1人が引く回数(1回引くごとに次の人へ) */
-const FLOW=[{k:'place',what:'t',rounds:1},{k:'place',what:'g',rounds:1,sim:1},{k:'drop',n:15},{k:'place',what:'g',rounds:1,sim:1},{k:'place',what:'t',rounds:2},{k:'drop',n:30}];
+const FLOW0=[{k:'place',what:'t',rounds:1},{k:'place',what:'g',rounds:1,sim:1},{k:'drop',n:15},{k:'place',what:'g',rounds:1,sim:1},{k:'place',what:'t',rounds:2},{k:'drop',n:30}];
+const FLOW=FLOW0.map(f=>({...f}));   // 今の試合の流れ(試合の始めに setFlow で入れ替える。配列そのものは同じ物を使い続ける)
+/* 試合の流れの文字列:lN=線を1人N回(1回ずつ交代)、gN=ギミックを1人N個、bN=玉をN球落とす。例 l1g1b15g1l2b30(標準)。
+   空なら標準。最後は b で終える。書き方が正しくなければ null */
+function parseFlow(str){if(typeof str!=='string')return null;const t=str.replace(/\s/g,'').toLowerCase();if(!t||t.length>60||!/^([lgb]\d{1,2})+$/.test(t))return null;const out=[];
+  for(const m of t.matchAll(/([lgb])(\d{1,2})/g)){const n=+m[2];if(m[1]==='b'){if(n<1||n>60)return null;out.push({k:'drop',n})}else{if(n<1||n>5)return null;out.push(m[1]==='l'?{k:'place',what:'t',rounds:n}:{k:'place',what:'g',rounds:n,sim:1})}}
+  return out.length<=16&&out[out.length-1].k==='drop'?out:null}
+const flowStr=f=>f.map(x=>x.k==='drop'?'b'+x.n:(x.what==='t'?'l':'g')+x.rounds).join('');
+const flowWords=f=>f.map(x=>x.k==='drop'?x.n+'球':(x.what==='t'?'線':'ギミック')+x.rounds+(x.what==='t'?'回':'個')).join(' → ');
+function setFlow(f){FLOW.splice(0,FLOW.length,...(f||FLOW0).map(x=>({...x})));DROP1=FLOW.findIndex(x=>x.k==='drop')}
 /* match:{ph:何番目の段階, order:置く順, turn:段階内の何手目, seed:試合の種, base:先手, gap:落とす間隔,
    dropping, done, net:オンラインか, me:自分の番号, names:表示名, acts:適用待ちの行動, gone:抜けた人, wait:自分の行動の返事待ち, lost:切断理由} */
 let match=null;
@@ -617,7 +626,7 @@ const on2=(sel,f)=>document.querySelectorAll(sel).forEach(b=>b.classList.toggle(
 /* ---------------- 試合 ---------------- */
 // 置く順:試合ごとに先手を種から決め、1回ずつ交代で引く・置く。1回目の落下より後は順番を逆にして、
 // 「最初に置く人」と「落とす直前に最後に置く人」が前半と後半で入れ替わるようにする
-const DROP1=FLOW.findIndex(f=>f.k==='drop');
+let DROP1=FLOW.findIndex(f=>f.k==='drop');   // 最初の落下(このあとは置く順が逆)
 function phaseOrder(ph){const N=world.N,o=match.ord0?match.ord0.slice():[...Array(N).keys()].map(i=>(match.base+i)%N);return ph>DROP1?o.reverse():o}
 // 置く順の指定(席の並び)。正しい並べ替えでなければ null(=試合の種から決める)
 const validOrd=validPerm;
@@ -626,10 +635,10 @@ const turnKey=()=>match.ph*100+match.turn;   // 行動がどの手番のもの�
 const TURN_SEC=30;
 /* ---- 詳細ルール(試合を始める人=オフラインの人・オンラインのホストが決める。オンラインは start の cfg で全員に配る) ----
    tsec 持ち時間(秒、0=なし。オンラインはなしにできない)、coins コインの数、ink 1回に引ける線の長さ、tunInk トンネルの長さ、gateM ×3ゲートの倍率、kinds 使えるギミック */
-const RULE0={tsec:30,coins:COIN_N,ink:300,tunInk:300,gateM:3,kinds:GIM_PLAY.slice()},RULE_KEY='rakugaki-rule';
-const RULE_OPT={tsec:[0,15,20,30,45,60,90],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,300,400,600],gateM:[2,3,4,5]};
+const RULE0={tsec:30,coins:COIN_N,ink:300,tunInk:250,gateM:3,kinds:GIM_PLAY.slice(),flow:''},RULE_KEY='rakugaki-rule';
+const RULE_OPT={tsec:[0,15,20,30,45,60,90],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,250,300,400,600],gateM:[2,3,4,5]};
 function loadRule(){let r={};try{r=JSON.parse(localStorage.getItem(RULE_KEY)||'{}')||{}}catch(e){}const o={...RULE0,kinds:RULE0.kinds.slice()};
-  for(const k in RULE_OPT)if(RULE_OPT[k].includes(r[k]))o[k]=r[k];if(Array.isArray(r.kinds)){const ks=GIM_PLAY.filter(x=>r.kinds.includes(x));if(ks.length)o.kinds=ks}return o}
+  for(const k in RULE_OPT)if(RULE_OPT[k].includes(r[k]))o[k]=r[k];if(Array.isArray(r.kinds)){const ks=GIM_PLAY.filter(x=>r.kinds.includes(x));if(ks.length)o.kinds=ks}if(typeof r.flow==='string'&&r.flow.length<=60)o.flow=r.flow;return o}
 const saveRule=()=>{try{localStorage.setItem(RULE_KEY,JSON.stringify(ui.rule))}catch(e){}};
 const ruleRS=()=>({ink:ui.rule.ink,tunInk:ui.rule.tunInk,gateM:ui.rule.gateM});   // ルールで変える物理の値
 ui.rule=loadRule();
@@ -637,17 +646,23 @@ let rsSave=null;const restoreRS=()=>{if(rsSave){Object.assign(RS,rsSave);rsSave=
 // 詳細ルールの中身。net=オンラインのロビー(持ち時間の「なし」は出さない)
 function ruleHTML(net){const r=ui.rule,sel=(k,lab,fmt)=>`<label class="rrow"><span>${lab}</span><select data-r="${k}">${RULE_OPT[k].filter(v=>!(net&&k==='tsec'&&!v)).map(v=>`<option value="${v}"${v===(net&&k==='tsec'&&!r.tsec?TURN_SEC:r[k])?' selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
   return sel('tsec','持ち時間(1手)',v=>v?v+'秒':'なし')+sel('coins','コインの数(ステージ)',v=>v+'枚')+sel('ink','線のインク(1回)',v=>v+'px')+sel('tunInk','トンネルの長さ',v=>v+'px')+sel('gateM','×3ゲートの倍率',v=>'×'+v)
+    +`<label class="rrow"><span>試合の流れ</span><input data-r="flow" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="${flowStr(FLOW0)}" value="${esc(r.flow)}"></label><p class="rnote" data-fl>${flowNote(r.flow)}</p>`
     +`<div class="rrow"><span>使えるギミック</span></div><div class="rkinds">${GIM_PLAY.map(k=>`<button data-k="${k}" class="${r.kinds.includes(k)?'on':''}">${esc(GIM[k].name)}</button>`).join('')}<button class="q" data-set="all">全部</button><button class="q" data-set="basic">基本セット</button><button class="q" data-set="reset">初期に戻す</button></div>`}
+// 試合の流れの欄の下の説明(読んだ結果か、書き方の案内)
+function flowNote(str){const f=parseFlow(str);if(!String(str||'').trim())return`標準:${esc(flowWords(FLOW0))}<br>l=線の回数・g=ギミックの数・b=落とす玉の数(例 l1g1b15g1l2b30)。最後は b`;
+  return f?esc(flowWords(f))+'<br>落とす玉の数はここで決まります(下の「落とす玉の数」は使いません)':'<b class="err">書き方が正しくありません</b>(例 l1g1b15g1l2b30。l・g は1〜5、b は1〜60、最後は b)'}
 function syncRule(){for(const id of['hRule','lRule']){const el=$(id);if(el)el.innerHTML=ruleHTML(id==='lRule')}}
 for(const id of['hRule','lRule']){const el=$(id);
-  el.addEventListener('change',e=>{const t=e.target.closest('[data-r]');if(!t)return;ui.rule[t.dataset.r]=+t.value;saveRule();syncRule()});
+  el.addEventListener('change',e=>{const t=e.target.closest('[data-r]');if(!t)return;const k=t.dataset.r;ui.rule[k]=k==='flow'?t.value.trim():+t.value;saveRule();syncRule()});
+  el.addEventListener('input',e=>{const t=e.target.closest('[data-r="flow"]');if(!t)return;ui.rule.flow=t.value.trim();saveRule();const n=el.querySelector('[data-fl]');if(n)n.innerHTML=flowNote(ui.rule.flow)});   // 打っている間は説明だけ書き換える(欄を作り直すと入力が途切れる)
   el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;e.preventDefault();const r=ui.rule;
     if(b.dataset.k){const k=b.dataset.k,on=r.kinds.includes(k);if(on&&r.kinds.length<=1)return;r.kinds=on?r.kinds.filter(x=>x!==k):GIM_PLAY.filter(x=>x===k||r.kinds.includes(x))}   // 1つは残す
     else if(b.dataset.set==='all')r.kinds=GIM_PLAY.slice();else if(b.dataset.set==='basic')r.kinds=GIM_BASIC.slice();
     else if(b.dataset.set==='reset')ui.rule={...RULE0,kinds:RULE0.kinds.slice()};saveRule();syncRule()})}
 // 試合のルールの要約(メニューの「試合」タブ)
 function ruleText(cfg){const rs=cfg.rs||{},ks=Array.isArray(cfg.kinds)?GIM_PLAY.filter(x=>cfg.kinds.includes(x)):cfg.basic?GIM_BASIC:GIM_PLAY,t=cfg.tsec!=null?cfg.tsec|0:cfg.net||cfg.timer?TURN_SEC:0;
-  return`持ち時間 ${t?t+'秒':'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
+  const f=parseFlow(cfg.flow);
+  return`流れ ${f?flowWords(f):'標準'}・持ち時間 ${t?t+'秒':'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
 /* 同時配置(ギミックの段階):全員がこっそり置き場所を決め、そろったら一斉に公開。被った人どうしは置けない。
    オンラインは全員が同時に、1台のときは順番に(ほかの人には見せない)。match.plans[席]=置く内容(パスは null、未提出は undefined) */
 const simPh=()=>inMatch()&&!!FLOW[match.ph].sim&&match.simG;
@@ -666,8 +681,9 @@ function placeCoins(w,seed,n){for(let i=0,k=0;i<n&&k<n*40;k++){const x=80+Math.f
   const p=makePiece(w,'coin',0,x,y,-1);if(validate(w,p)){w.nextId--;continue}w.pieces.push(p);i++}}
 function startMatch(N,cfg){
   if(live)return;
-  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
+  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice(),go:ui.gordRnd?null:ui.gord.slice(),goRnd:ui.gordRnd};
   if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)if(cfg.gb!=null)goalBlock=!!cfg.gb;
+  setFlow(parseFlow(cfg.flow));   // 試合の流れ(指定がなければ標準)
   world=newWorld(cfg.N);world.seed=cfg.wseed;if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
   // オンラインの席(色と順番)は入った順ではなく、ホストが配る種 ord から並べ替える。seat[ネットの番号]=席。再戦のたびに引き直す
   const seat=[...Array(cfg.N).keys()];if(cfg.net&&cfg.ord!=null)for(let i=cfg.N-1;i>0;i--){const j=Math.floor(rng(cfg.ord,5,i,0)*(i+1));const t=seat[i];seat[i]=seat[j];seat[j]=t}
@@ -676,7 +692,7 @@ function startMatch(N,cfg){
   const prev=lastWin&&lastWin.net===!!cfg.net&&lastWin.N===cfg.N?lastWin.ids.map(id=>cfg.net?seat[id]:id):[];
   match={seat,host:!!cfg.net&&cfg.me===0,prev,ph:0,turn:0,order:[],seed:cfg.seed,base:Math.floor(rng(cfg.seed,7,0,0)*cfg.N),gap:cfg.gap,dropping:false,done:false,
     net:!!cfg.net,simG:cfg.simG==null?true:!!cfg.simG,plans:[],cpu:cfg.net?[]:[...Array(cfg.N).keys()].map(i=>i>=cfg.N-Math.min(cfg.N-1,cfg.cpuN|0)),cpuLv:Math.max(0,Math.min(2,cfg.cpuLv|0)),cpuTy:[...Array(cfg.N).keys()].map(i=>(cfg.cpuTy|0)>=CPU_TY.length?Math.floor(rng(cfg.seed,11,i,0)*CPU_TY.length):Math.max(0,cfg.cpuTy|0)),cpuJ:null,pre:{},me:cfg.net?seat[cfg.me]:-1,names,acts:[],gone:[],wait:false,lost:'',limit:cfg.tsec!=null?Math.max(cfg.net?5:0,Math.min(300,cfg.tsec|0))||(cfg.net?TURN_SEC:0):cfg.net||cfg.timer?TURN_SEC:0,tStart:0,
-    balls:(Array.isArray(cfg.balls)?cfg.balls:[]).slice(0,2).map(v=>Math.max(1,Math.min(60,v|0)))};
+    balls:(Array.isArray(cfg.balls)&&!parseFlow(cfg.flow)?cfg.balls:[]).slice(0,2).map(v=>Math.max(1,Math.min(60,v|0)))};
   {const po=validOrd(cfg.po,cfg.N);match.ord0=po&&(cfg.net?po.map(id=>seat[id]):po)}
   // ゴールの並び(左から。オンラインはネットの番号の並びなので席に直す)。ランダムなら試合の種から。席の順のままなら持たない(盤面のハッシュを変えない)
   {let g=validPerm(cfg.go,cfg.N);if(g&&cfg.net)g=g.map(id=>seat[id]);
@@ -965,8 +981,9 @@ function cpuStep(t){
 }
 /* CPU どうしの試合を画面なしで最後まで進め、得点を返す(強さの比べ合い用。本番の試合と同じ流れ・同じ落とし方・同じ先読み)
    lvs[席]=強さ。opt:{tys:[席]=タイプ, ord:置く順(席の並び), go:ゴールの並び(左から席), pre:false で先読みなし, balls, gap} */
-function cpuDuel(seed,lvs,opt){
-  opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);{const g=validPerm(opt.go,N);if(g&&g.some((v,i)=>v!==i))w.go=g}if(opt.basic)w.kinds=GIM_BASIC;placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||[15,30],tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
+function cpuDuel(seed,lvs,opt){const F0=FLOW.map(x=>({...x}));setFlow(parseFlow(opt&&opt.flow));try{return cpuDuel0(seed,lvs,opt)}finally{setFlow(F0)}}   // 流れ opt.flow を指定できる(終わったら元に戻す)
+function cpuDuel0(seed,lvs,opt){
+  opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);{const g=validPerm(opt.go,N);if(g&&g.some((v,i)=>v!==i))w.go=g}if(opt.basic)w.kinds=GIM_BASIC;placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||(parseFlow(opt.flow)?[]:[15,30]),tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
   const ord0=Array.isArray(opt.ord)&&opt.ord.length===N?opt.ord.slice():[...Array(N).keys()].map(i=>(b+i)%N),ordOf=ph=>ph>DROP1?ord0.slice().reverse():ord0.slice();
   const ballsOf=(k,i)=>balls[k]||FLOW[i].n,pre={};
   const prep=ph=>{if(!usePre)return;const P=cpuPrePh(ph);if(P<0)return;const ord=ordOf(P),n=ord.length*FLOW[P].rounds,nd=nextDrop(P,ballsOf);
@@ -1187,7 +1204,7 @@ function goHome(){
   if(match)exitMatch();if(lobby){window.NET.leave();lobby=null}showHome('top');
 }
 function again(){if(!match)return;if(!match.net)return startMatch(world.N);if(window.NET.isHost)netStart()}
-function netStart(){window.NET.start({coins:ui.coins?ui.rule.coins:0,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,simG:ui.simG,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
+function netStart(){window.NET.start({flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),go:ui.lGordRnd?null:ui.lGord.slice(),goRnd:ui.lGordRnd,ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,simG:ui.simG,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
 function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=window.NET.code;$('lCount').textContent=`${L.names.length}人 / 最大4人`;
   $('lList').innerHTML=L.names.map((n,i)=>`<li><b class="dot" style="--c:#c9cfe6"></b><span>${esc(n)}</span>${i===0?'<em>ホスト</em>':''}${i===L.me?'<em class="me">あなた</em>':''}</li>`).join('');
   $('lStart').hidden=!L.host;$('lBalls').hidden=!L.host;$('lStart').disabled=L.names.length<2;$('lMsg').textContent=(L.host?(L.names.length<2?'2人以上集まると開始できます':'そろったら「開始する」'):'ホストの開始を待っています…')+(L.host&&!ui.lOrdRnd?'(色は開始時にランダムで決まります)':'(色と順番は開始時にランダムで決まります)');
@@ -1263,7 +1280,8 @@ function candOf(w,c,owner){
   const g=GIM[c.k];if(g.path){if(!(Array.isArray(c.p)&&c.p.length>1))return makePiece(w,c.k,c.a,c.x,c.y,owner,null);const ex=g.intent(c);return makePiece(w,c.k,0,ex.pts[0][0],ex.pts[0][1],owner,ex)}   // なぞって置くもの:道の始まりが置く位置
   return makePiece(w,c.k,c.a,c.x,c.y,owner,g.intent?g.intent(c):null);
 }
-const pathOf=t=>GIM[t]&&GIM[t].path||null,isPathTool=()=>!!pathOf(ui.tool);   // なぞって置くギミック(トンネル)
+const pathOf=t=>GIM[t]&&GIM[t].path||null,isPathTool=()=>!!pathOf(ui.tool);
+const pathCand=pts=>candOf(world,{k:ui.tool,a:ui.ang,ca:ui.canV,x:pts[0][0],y:pts[0][1],p:pts},ui.owner);   // なぞっている道で置いたときの候補   // なぞって置くギミック(トンネル)
 const curIntent=(x,y)=>({k:ui.tool,a:ui.ang,ca:ui.canV,x,y,p:isPathTool()&&ui.tpath&&ui.tpath.length>1?ui.tpath.map(q=>[q[0],q[1]]):null});
 function candidate(x,y){return candOf({nextId:-1},curIntent(x,y),ui.owner)}
 function checkAt(x,y){const key=[ui.ver,ui.tool,ui.ang,ui.canV,x,y,tpKey()].join(',');if(vcache.key!==key){vcache.key=key;
@@ -1278,10 +1296,15 @@ const placing=()=>(ui.tool==='pen'||!!GIM[ui.tool])&&(!match||myTurn());
 /* 線を引く:押してからなぞった跡を SEGL ごとの点にする。試合では1回に引ける長さ(インク)まで。ラボではなぞり終えたらすぐ置く */
 const strokeLim=()=>match?Math.max(0,RS.ink-draftLen()):STROKE_MAX;
 function startStroke(q){const[x,y]=clampPt(q.x,q.y);ui.stroke=strokeNew(x,y);ui.stroke.full=false;ui.stroke.bad='';draftKey=''}
-function moveStroke(q){const s=ui.stroke,[x,y]=clampPt(q.x,q.y),n=s.pts.length;
+function moveStroke(q){const s=ui.stroke;if(s.stop)return;const[x,y]=clampPt(q.x,q.y),n=s.pts.length;
   if(strokeAdd(s,x,y,strokeLim())&&!s.full){s.full=true;setStatus(match?'インクがなくなりました':'1本の線はここまでです',true)}
-  if(s.pts.length!==n){s.bad=s.pts.length>1?validate(world,makeLine({nextId:-1},s.pts,ui.owner)):'';draftKey=''}}
-function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;if(q){const[x,y]=clampPt(q.x,q.y);strokeEnd(s,x,y,strokeLim())}
+  if(s.pts.length!==n){s.bad=s.pts.length>1?validate(world,makeLine({nextId:-1},s.pts,ui.owner)):'';
+    if(s.bad&&n>1&&stopAt(s,n,pts=>validate(world,makeLine({nextId:-1},pts,ui.owner))))s.bad='';draftKey=''}}
+/* なぞっている途中で置けなくなったら(ほかのギミックに重なる・ゴールを塞ぐなど)、置ける最後の点で止める。n は今回の動きの前の点の数(そこまでは置けた)。
+   止めたら true(そのあとは伸ばさない)。最初の区切りから置けないときは止めない(灰色のまま) */
+function stopAt(s,n,err){let k=s.pts.length;while(k>n&&err(s.pts.slice(0,k)))k--;if(k===s.pts.length)return false;if(k<2&&err(s.pts.slice(0,Math.max(k,2))))return false;
+  s.pts.length=k;s.len=lenOf(s.pts);const z=s.pts[k-1];s.fx=z[0];s.fy=z[1];s.stop=true;setStatus('ここで止めました(この先は置けません)',true);return true}
+function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;if(q&&!s.stop){const[x,y]=clampPt(q.x,q.y),n=s.pts.length;strokeEnd(s,x,y,strokeLim());if(s.pts.length>n&&n>1&&validate(world,makeLine({nextId:-1},s.pts,ui.owner)))s.pts.length=n}   // 離した所の最後の点で置けなくなるなら、その点は足さない
   if(s.pts.length<2)return;const p=makeLine({nextId:-1},s.pts,ui.owner),m=validate(world,p);if(m){setStatus('引けません:'+m,true);return}
   if(match){if(!penPh()||!myTurn())return;ui.draft.push(p.pts);SFX.play('place',{x:p.pts[0][0]});refreshUI();return}
   pushUndo();world.pieces.push(makeLine(world,p.pts,ui.owner));changed();SFX.play('place',{x:p.pts[0][0]})}
@@ -1296,7 +1319,9 @@ renderer.domElement.addEventListener('pointerdown',e=>{if(!placing()||live)retur
   if(!ui.touchPrev){setTouchPrev(q.x,q.y);refreshUI()}try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}});
 renderer.domElement.addEventListener('pointermove',e=>{const q=toBoard(e);
   if(ui.stroke){if(q)moveStroke(q);return}
-  if(ui.tdrag){if(q){const[x,y]=clampPt(q.x,q.y);const pg=pathOf(ui.tool);if(pg&&strokeAdd(ui.tdrag,x,y,pg.ink())&&!ui.tdrag.full){ui.tdrag.full=true;setStatus(pg.full(pg.ink()),true)}ui.tpath=ui.tdrag.pts;ui.hover=q}return}
+  if(ui.tdrag){if(q&&!ui.tdrag.stop){const[x,y]=clampPt(q.x,q.y);const pg=pathOf(ui.tool),td=ui.tdrag,n=td.pts.length;if(pg&&strokeAdd(td,x,y,pg.ink())&&!td.full){td.full=true;setStatus(pg.full(pg.ink()),true)}
+    if(td.pts.length!==n&&n>=1)stopAt(td,Math.max(n,2),pts=>pts.length<2?'':validate(world,pathCand(pts),true));   // 口の重なり・はみ出しの直前で止める(短すぎるのはまだ伸ばせるので見ない)
+    ui.tpath=td.pts;ui.hover=q}return}
   if(e.pointerType==='mouse'){ui.hover=q;ui.touchPrev=null;return}
   const d=ui.drag;if(!d||!q)return;const dx=q.x-d.sx,dy=q.y-d.sy;if(!d.moved&&dx*dx+dy*dy<64)return;d.moved=true;
   const x=Math.max(2,Math.min(W-2,d.bx+dx)),y=Math.max(GY0-30,Math.min(GYB+30,d.by+dy));const old=ui.touchPrev;setTouchPrev(x,y);
@@ -1305,7 +1330,7 @@ renderer.domElement.addEventListener('pointerleave',()=>{ui.hover=null});
 renderer.domElement.addEventListener('pointercancel',()=>{if(ui.stroke){ui.stroke=null;draftKey=''}if(ui.tdrag){ui.tdrag=null;cancelPend();refreshUI()}ui.drag=null});
 renderer.domElement.addEventListener('pointerup',e=>{const q=toBoard(e);
   if(ui.stroke){endStroke(q);return}
-  if(ui.tdrag){const st=ui.tdrag;ui.tdrag=null;const pg=pathOf(ui.tool)||{ink:()=>0,min:0,short:''};if(q){const[x,y]=clampPt(q.x,q.y);strokeEnd(st,x,y,pg.ink())}ui.tpath=st.pts;setHint('');
+  if(ui.tdrag){const st=ui.tdrag;ui.tdrag=null;const pg=pathOf(ui.tool)||{ink:()=>0,min:0,short:''};if(q&&!st.stop){const[x,y]=clampPt(q.x,q.y),n=st.pts.length;strokeEnd(st,x,y,pg.ink());if(st.pts.length>n&&n>1&&validate(world,pathCand(st.pts),true))st.pts.length=n}ui.tpath=st.pts;setHint('');
     if(st.len<pg.min){cancelPend();refreshUI();setStatus(pg.short,true);return}
     const z=st.pts[st.pts.length-1],m=checkAt(z[0],z[1]);
     if(e.pointerType==='mouse'){if(m){cancelPend();refreshUI();setStatus('置けません:'+m,true);return}tryPlace(z[0],z[1]);return}

@@ -288,7 +288,7 @@ test('トンネルは向き・形の制限なしで、なぞった長さだけ�
     const w2 = L.newWorld(2); w2.pieces.push(L.makePiece(w2, 'tunnel', 0, 270, 400, 0, { pts: L.strokeOf([[270, 400], [270, 520]]) }));
     L.addBall(w2, 270, 430, 0, -400); const ev = []; for (let i = 0; i < 10; i++) { L.tick(w2); ev.push(...w2.ev.map((e) => e.t)); w2.ev.length = 0; }
     return {
-      up: t([[200, 500], [260, 450], [300, 300]]), side: t([[100, 300], [380, 300]]), curve: t([[150, 200], [220, 240], [150, 290], [220, 330]]),
+      up: t([[200, 500], [260, 450], [300, 300]]), side: t([[120, 300], [340, 300]]), curve: t([[150, 200], [220, 240], [150, 290], [220, 330]]),
       long: t([[100, 200], [400, 200], [400, 600]]), short: t([[200, 300], [200, 320]]), overlap: t([[200, 300], [230, 330], [210, 300]]),
       out: t([[200, 300], [200, 700]]), fromBelow: ev.includes('tunIn'),
       gateHi: v('gate', 0, 300, 300), gateLo: v('gate', 0, 300, 600),
@@ -297,7 +297,7 @@ test('トンネルは向き・形の制限なしで、なぞった長さだけ�
   expect([r.up, r.side, r.curve]).toEqual(['', '', '']);
   expect(r.long).toContain('長すぎ'); expect(r.short).toContain('短すぎ'); expect(r.overlap).toContain('重なって'); expect(r.out).toContain('はみ出');
   expect(r.fromBelow).toBe(false);
-  expect(r.gateHi).toBe(''); expect(r.gateLo).toContain('下1/3');
+  expect(r.gateHi).toBe(''); expect(r.gateLo).toContain('点線より下');
 });
 
 test('×3の玉:バンパーの得点にも倍率が効き、やり直しゴールで打ち直しても倍率を保つ', async ({ page }) => {
@@ -724,4 +724,46 @@ test('詳細ルール:持ち時間・コインの数・インク・トンネル�
   expect(r.a).toEqual([45, 6, 450, 200, 4, ['bumper', 'oni']]);
   expect(r.b).toEqual([0, null]);
   expect(r.back).toEqual([true, null]);
+});
+
+test('線とトンネルは、ほかのギミックに重なる直前で止まり、そこまでで置ける', async ({ page }) => {
+  const setup = async (tool) => page.evaluate((t) => { const L = window.__lab; L.showHome(null); const w = L.world; w.pieces.length = 0; w.pieces.push(L.makePiece(w, 'bumper', 0, 300, 400, 1)); L.ui.tool = t; L.ui.tab = t === 'pen' ? 't' : 'g'; L.changed(); }, tool);
+  const drag = async (pts) => {
+    const sp = await page.evaluate((q) => q.map((z) => window.__lab.proj(z[0], z[1], 2.4)), pts);
+    await page.mouse.move(sp[0][0], sp[0][1]); await page.mouse.down();
+    for (const z of sp.slice(1)) await page.mouse.move(z[0], z[1], { steps: 12 });
+    await page.mouse.up(); await page.waitForTimeout(100);
+  };
+  await setup('pen'); await drag([[150, 400], [300, 400], [420, 400]]);   // バンパーを横切る線
+  const line = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'line').map((p) => [p.pts.length, Math.max(...p.pts.map((q) => q[0]))]));
+  await setup('tunnel'); await drag([[150, 250], [300, 300], [300, 400]]);   // 出口の口がバンパーに重なる所まで
+  const tun = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => [p.st.y2 < 400, p.st.pts.length > 3]));
+  expect(line.length).toBe(1);
+  expect(line[0][1]).toBeLessThan(300 - 12);   // バンパーの手前で止まる
+  expect(tun).toEqual([[true, true]]);
+});
+
+test('試合の流れ:文字列で指定でき、書き方が正しくなければ標準', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab; L.showHome(null); L.ui.speed = 0; L.ui.coins = false;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, flow: 'g2b10l1b5' });
+    const a = L.FLOW.map((f) => f.k === 'drop' ? 'b' + f.n : (f.what === 't' ? 'l' : 'g') + f.rounds).join(''), ph0 = L.FLOW[L.match.ph].what;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, flow: 'l1g1' });   // 最後が b でないので標準
+    const b = L.FLOW.length;
+    const d1 = L.cpuDuel(4, [0, 0], { pre: false, flow: 'l1b8', coins: 0 }), d2 = L.cpuDuel(4, [0, 0], { pre: false, flow: 'l1b8', coins: 0 });
+    L.ui.coins = true;
+    return { a, ph0, b, same: JSON.stringify(d1) === JSON.stringify(d2), after: L.FLOW.length };
+  });
+  expect(r.a).toBe('g2b10l1b5');
+  expect(r.ph0).toBe('g');
+  expect(r.b).toBe(6);
+  expect(r.same).toBe(true);
+  expect(r.after).toBe(6);
+});
+
+test('×3ゲートを置けない範囲の線は、盤面の下1/3の位置からマス2つ(60px)上', async ({ page }) => {
+  const r = await page.evaluate(() => { const L = window.__lab, w = L.newWorld(2), v = (y) => L.validate(w, L.makePiece(w, 'gate', 0, 270, y, 0)); return [v(470), v(520), L.RS.tunInk]; });
+  expect(r[0]).toBe('');
+  expect(r[1]).toContain('点線より下');
+  expect(r[2]).toBe(250);
 });

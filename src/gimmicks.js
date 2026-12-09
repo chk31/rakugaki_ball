@@ -37,6 +37,8 @@
      hidden          置いた人にしか見えない(見えるかどうかは view が sees(p) で決める)。重なりの判定に入らない
      stage           ステージギミック:プレイヤーは置けない(試合の始めに盤面が置く)。持ち主は -1(だれのものでもない)。ラボでは置ける
 */
+const GATE_UP=60;                                          // ×3ゲートを置けない範囲の上の線を、盤面の下 gateLow の位置からさらに上げる量(マス2つ=60px)
+const gateLim=()=>H*(1-RS.gateLow)-GATE_UP;                 // これより下(y が大きい側)には×3ゲートを置けない
 const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
 const FAN_R=13,FAN_L=260,FAN_W=44,FAN_A=4200;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500よりずっと強い)
 const SPLIT_V=160,SPLIT_MAX=120;                           // 分裂ゲート:左右に分ける速さ、盤面の玉の数の上限(これ以上は割れない)
@@ -92,14 +94,14 @@ const GIM={
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><circle cx="20" cy="20" r="5" fill="#fff" ${st}/>`},
 
   /* ×3ゲート:当たり判定なし。玉が棒の上を通ると、その玉の点が gateM 倍(1つのゲートにつき1回、打ち直しても持ち越す) */
-  gate:{name:'×3ゲート',desc:'棒の上を通った玉の点が3倍になる(1つのゲートで1回)。当たり判定はない。盤面の下1/3には置けない。',rot:1,
+  gate:{name:'×3ゲート',desc:'棒の上を通った玉の点が3倍になる(1つのゲートで1回)。当たり判定はない。盤面の下の方(点線より下)には置けない。',rot:1,
     fp(p){const d=dirOf(p.a),x=p.x,y=p.y;return[[x-d[0]*GATE_H,y-d[1]*GATE_H,x+d[0]*GATE_H,y+d[1]*GATE_H,8]]},
     pass(w,b,p){if(b.got.includes(p.id))return false;const d=dirOf(p.a);if(ptSeg(b.x,b.y,p.x-d[0]*GATE_H,p.y-d[1]*GATE_H,p.x+d[0]*GATE_H,p.y+d[1]*GATE_H)<12){b.got.push(p.id);b.val*=RS.gateM;w.ev.push({t:'gate',x:p.x,y:p.y,v:b.val})}return false},
     faceKey:()=>RS.gateLow,
-    face(c,x0,x1){if(!(RS.gateLow>0&&H*(1-RS.gateLow)<GYB))return;const y=H*(1-RS.gateLow); // ×3ゲートを選んでいる間だけ、置けない範囲を示す
+    face(c,x0,x1){if(!(RS.gateLow>0&&gateLim()<GYB))return;const y=gateLim(); // ×3ゲートを選んでいる間だけ、置けない範囲を示す
       c.fillStyle='rgba(29,37,80,.13)';c.fillRect(x0,y,x1-x0,GYB-y);c.strokeStyle='rgba(29,37,80,.55)';c.lineWidth=3;c.setLineDash([12,8]);c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.setLineDash([]);
       c.fillStyle='rgba(29,37,80,.7)';c.font='800 22px "M PLUS Rounded 1c",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('×3ゲートはここに置けません',W/2,(y+GYB)/2)},
-    check(c){if(RS.gateLow>0){const fp=fpOf(c),lim=H*(1-RS.gateLow);if(fp[0][1]>lim||fp[0][3]>lim)return'×3ゲートは盤面の下'+frac(RS.gateLow)+'に置けません'}return''},
+    check(c){if(RS.gateLow>0){const fp=fpOf(c),lim=gateLim();if(fp[0][1]>lim||fp[0][3]>lim)return'×3ゲートは点線より下に置けません'}return''},
     view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と光の帯、倍率の札
       const e=[L(cx-d[0]*GATE_H,cy-d[1]*GATE_H),L(cx+d[0]*GATE_H,cy+d[1]*GATE_H)],dx=e[1][0]-e[0][0],dy=e[1][1]-e[0][1],Ln=Math.sqrt(dx*dx+dy*dy)||1,ux=dx/Ln,uy=dy/Ln,ex0=e[0][0]-ux*.3,ey0=e[0][1]-uy*.3,ex1=e[1][0]+ux*.3,ey1=e[1][1]+uy*.3;
       for(const[px,py]of[[ex0,ey0],[ex1,ey1]]){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
@@ -110,7 +112,7 @@ const GIM={
 
   /* トンネル:インクの線のように一筆でなぞって置く(向き・形は自由、長さ tunInk まで)。
      入口は上向きの口で、上から落ちてきた玉だけが入る。道に沿って運び、出口(下向きの口)から真下へ出す。1つの玉は TUN_MAX 回まで */
-  tunnel:{name:'トンネル',desc:'入口から出口まで、道をなぞって引く(300pxまで)。上から入った玉を道に沿って運び、出口から真下へ出す。',hint:'トンネル:入口から出口までなぞる(向きは自由)',
+  tunnel:{name:'トンネル',desc:'入口から出口まで、道をなぞって引く(初期は250pxまで)。上から入った玉を道に沿って運び、出口から真下へ出す。',hint:'トンネル:入口から出口までなぞる(向きは自由)',
     init(x,y,ex){ // 通り道 pts(入口 x,y から出口 x2,y2 まで、12px ごとの整数の点)。pts がなく出口だけある古い形は、まっすぐの道にする
       let pts=ex&&Array.isArray(ex.pts)?ex.pts.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[x,y]):null;
       if(!pts&&ex&&ex.x2!=null&&(Math.round(+ex.x2||0)!==x||Math.round(+ex.y2||0)!==y))pts=strokeOf([[x,y],[Math.round(+ex.x2||0),Math.round(+ex.y2||0)]]);
