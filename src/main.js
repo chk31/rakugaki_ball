@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a'],PN=['赤','青','黄','緑'];
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.11.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.12.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -588,6 +588,21 @@ bulkCv.addEventListener('click',e=>{const r=bulkCv.getBoundingClientRect();const
 
 /* ---------------- UI ---------------- */
 const $=id=>document.getElementById(id);
+/* アイテム図鑑:線と、すべてのギミック(GIM の desc)。試合中に使えないもの(基本セットのみの試合など)は薄く出す */
+function dexHTML(){const use=match?playKinds(world):null,tg=(t,c)=>`<span class="tag ${c||''}">${t}</span>`;
+  const item=(k,name,desc,tags,off)=>`<div class="dexI${off?' off':''}">${icon(k)}<div><b>${name}</b>${tags.join('')}<p>${desc}</p></div></div>`;
+  return item('pen','線',LINE_DESC,[tg('毎手番','y')],false)+GIM_KEYS.map(k=>{const g=GIM[k],t=[];
+    if(GIM_BASIC.includes(k))t.push(tg('基本','y'));if(g.stage)t.push(tg('ステージ','y'));if(g.hidden)t.push(tg('見えない','p'));
+    if(g.path)t.push(tg('なぞって引く'));else if(g.rot)t.push(tg('向きを回せる'));else if(g.aim)t.push(tg('撃つ向きを決める'));
+    if(g.shapes)t.push(tg('当たる','m'));
+    const off=!!use&&!g.stage&&!use.includes(k);if(off)t.push(tg('この試合では使えない'));
+    return item(k,g.name,g.desc||'',t,off)}).join('')}
+/* ギミックを選んだときの説明カード。4.5秒で消える(タップでも消える)。手番の案内が出ているときはその上に出す */
+let gdescT=0;
+function showGDesc(t){const g=GIM[t],el=$('gdesc');clearTimeout(gdescT);if(!g||!g.desc){el.hidden=true;return}
+  el.innerHTML=`${icon(t)}<div><b>${g.name}</b><p>${g.desc}</p></div>`;el.style.bottom=$('hint').hidden?'':'calc(var(--bot) + 92px)';
+  el.hidden=false;el.style.animation='none';void el.offsetWidth;el.style.animation='';gdescT=setTimeout(()=>{el.hidden=true},4500)}
+$('gdesc').onclick=()=>{clearTimeout(gdescT);$('gdesc').hidden=true};
 function icon(t){
   const c=PC[ui.owner],st='stroke="#1d2550" stroke-width="2.5"';
   return`<svg viewBox="0 0 40 40" aria-hidden="true">${{
@@ -1079,7 +1094,7 @@ let inkKey='';
 function syncInk(){const show=penPh()&&myTurn(),left=show?inkLeft():0,k=show+'|'+Math.round(left)+'|'+ui.owner;if(k===inkKey)return;inkKey=k;const el=$('inkRow');if(el.hidden===show){el.hidden=!show;fit()}if(!show)return;
   el.style.setProperty('--pc',PC[ui.owner]);   // インクは自分の色(自分のゴールの色)
   $('inkI').style.width=(left/RS.ink*100)+'%';$('inkT').textContent=`のこり ${Math.round(left)}px`;$('inkRow').classList.toggle('empty',left<SEGL)}
-function pickTool(t){if(inMatch()&&FLOW[match.ph].k==='place'&&(FLOW[match.ph].what==='t'?t!=='pen':!GIM[t]))return;ui.tool=ui.tool===t&&!inMatch()?'aim':t;ui.touchPrev=null;previewKey='';cancelPend();refreshUI();setStatus(ui.tool==='aim'?'発射モード':ui.tool==='erase'?'消す線・ギミックをクリック':ui.tool==='pen'?'ドラッグで線を引く':`${nameOf(t)}:置く場所をクリック`)}
+function pickTool(t){if(inMatch()&&FLOW[match.ph].k==='place'&&(FLOW[match.ph].what==='t'?t!=='pen':!GIM[t]))return;ui.tool=ui.tool===t&&!inMatch()?'aim':t;ui.touchPrev=null;previewKey='';cancelPend();refreshUI();if(GIM[ui.tool])showGDesc(ui.tool);else $('gdesc').hidden=true;setStatus(ui.tool==='aim'?'発射モード':ui.tool==='erase'?'消す線・ギミックをクリック':ui.tool==='pen'?'ドラッグで線を引く':`${nameOf(t)}:置く場所をクリック`)}
 function gridChanged(){clearPieceObjs();if(previewObj){scene.remove(previewObj.g);previewObj=null}previewKey='';drawFace()}
 $('tools').addEventListener('click',e=>{const b=e.target.closest('.tool');if(b)pickTool(b.dataset.t)});
 $('tabSeg').onclick=e=>{const v=e.target.dataset.v;if(v&&!match){ui.tab=v;if(v==='t'&&GIM[ui.tool])ui.tool='pen';else if(v==='g'&&!GIM[ui.tool])ui.tool=GIM_KEYS[0];cancelPend();previewKey='';refreshUI();drawFace();$('tools').scrollLeft=0}};
@@ -1142,7 +1157,7 @@ $('winOk').onclick=()=>{$('winPop').hidden=true};
 /* ---------------- メインメニュー・オンライン ---------------- */
 const LSN='tamatori-rakugaki-name',LSC='tamatori-rakugaki-code';
 let homeN=2,lobby=null;   // lobby:{names,me,host}
-function showHome(scr){$('home').hidden=!scr;if(!scr)return;openSheet(null);document.querySelectorAll('#home [data-h]').forEach(el=>el.hidden=el.dataset.h!==scr);
+function showHome(scr){$('home').hidden=!scr;if(!scr)return;if(scr==='dex')$('hDex').innerHTML=dexHTML();openSheet(null);document.querySelectorAll('#home [data-h]').forEach(el=>el.hidden=el.dataset.h!==scr);
   if(scr==='on'){try{$('hName').value=$('hName').value||localStorage.getItem(LSN)||'';$('hCode').value=$('hCode').value||localStorage.getItem(LSC)||''}catch(e){}$('hJoin').disabled=false}
   syncCpuSel()}
 function notice(m){const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},2600)}
@@ -1403,7 +1418,7 @@ $('viewSeg').onclick=e=>{const v=e.target.dataset.v;if(v)setView(v)};
 // ダブルタップ・ピンチでの拡大を防ぐ(iOS Safari は user-scalable=no を無視するため)
 for(const ev of['dblclick','gesturestart'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});
 let sheetOpen=null;
-function openSheet(s){sheetOpen=s;$('win').hidden=!sheetOpen;if(s)ui.winTab=s;document.querySelectorAll('.winBody>[data-s]').forEach(el=>el.hidden=el.dataset.s!==sheetOpen);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));$('menuB').classList.toggle('y',!!sheetOpen);fit();if(sheetOpen==='bulk')drawBulk()}
+function openSheet(s){sheetOpen=s;if(s==='dex')$('mDex').innerHTML=dexHTML();if(s)$('gdesc').hidden=true;$('win').hidden=!sheetOpen;if(s)ui.winTab=s;document.querySelectorAll('.winBody>[data-s]').forEach(el=>el.hidden=el.dataset.s!==sheetOpen);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));$('menuB').classList.toggle('y',!!sheetOpen);fit();if(sheetOpen==='bulk')drawBulk()}
 $('menuB').onclick=()=>openSheet(sheetOpen?null:ui.winTab);$('winClose').onclick=()=>openSheet(null);
 $('wtabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)openSheet(b.dataset.s)});
 new ResizeObserver(fit).observe(view);new ResizeObserver(fit).observe($('bottom'));new ResizeObserver(fit).observe($('banner'));

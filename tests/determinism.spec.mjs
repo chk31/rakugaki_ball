@@ -544,7 +544,7 @@ test('早送り:玉の数が変わらない間は再生が速くなる(結果は
   expect(a.m).toEqual([1, 2, 4, 8]);
 });
 
-test('新しいギミック:送風機は帯の中の玉を押す・分裂ゲートで玉が2つに・ブラックホールは置いた人のゴールの上から落とし直す・コインで玉に+15', async ({ page }) => {
+test('新しいギミック:送風機は帯の中の玉を押す・分裂ゲートで玉が2つに・ブラックホールは置いた人のゴールの上から落とし直す・コインで玉に+5', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, out = {};
     const run = (w, n) => { let k = 0; const ev = []; while (k < n && w.balls.length) { L.tick(w); for (const e of w.ev) ev.push(e.t); w.ev.length = 0; w.done.length = 0; k++; } return ev; };
@@ -559,7 +559,7 @@ test('新しいギミック:送風機は帯の中の玉を押す・分裂ゲー�
       while (k < 120 && !at) { L.tick(w); if (w.ev.some((e) => e.t === 'hole')) at = [Math.round(b.x), Math.round(b.y), b.bh]; w.ev.length = 0; k++; }
       const gm = (() => { const s = L.gOwn ? [0, 1].find((i) => L.gOwn(w, i) === 1) : 1; return s; })();
       out.hole = { at, slot: gm }; }
-    // コイン:触れた玉の点に+15、コインは消える。持ち主はだれでもない(-1)。プレイヤーは置けない
+    // コイン:触れた玉の点に+5、コインは消える。持ち主はだれでもない(-1)。プレイヤーは置けない
     { const w = L.newWorld(2); const c = L.makePiece(w, 'coin', 0, 270, 300, 1); w.pieces.push(c); const b = L.addBall(w, 270, 250, 0, 200); run(w, 30);
       out.coin = [c.owner, b.val, w.pieces.length]; }
     // 試合:種からコインを3枚(同じ種なら同じ位置)。コインを置く行動は受け付けない
@@ -575,7 +575,7 @@ test('新しいギミック:送風機は帯の中の玉を押す・分裂ゲー�
   expect(r.hole.at).not.toBeNull();
   expect(r.hole.at[1]).toBeLessThan(50);   // 上(RAILY=40)から落とし直す(同じティックの残りのサブステップで少し落ちる)
   expect(r.hole.at[2]).toBe(1);
-  expect(r.coin).toEqual([-1, 16, 0]);
+  expect(r.coin).toEqual([-1, 6, 0]);
   expect(r.match).toEqual([3, true, true]);
   expect(r.code).toEqual([['coin', -1], ['coin', -1], ['coin', -1]]);
 });
@@ -685,4 +685,27 @@ test('かくれ線はなぞって引く(長さの上限あり)・鬼の首の火
   expect(r.hidShapes).toBe(true);
   expect(r.oni).toEqual([true, 100, true]);
   expect(r.hole).toEqual([true, 330]);
+});
+
+test('アイテム図鑑:線とすべてのギミックに説明がある。試合でギミックを選ぶと説明のカードが出る', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const L = window.__lab, keys = Object.keys(L.GIM);
+    const noDesc = keys.filter((k) => !L.GIM[k].desc);
+    L.showHome('dex'); const home = document.querySelectorAll('#hDex .dexI').length; L.showHome(null);
+    L.ui.speed = 0; L.ui.coins = false; L.ui.simG = false;
+    L.startMatch(0, { N: 2, seed: 5, wseed: 1, gap: 18, coins: 0, basic: true, simG: false });
+    const m = L.match; while (m.ph === 0) L.matchPass();
+    document.querySelector('#tools [data-t="cannon"]').click(); await new Promise((f) => setTimeout(f, 50));
+    const card = document.getElementById('gdesc'), shown = !card.hidden && card.textContent.includes('大砲');
+    document.getElementById('menuB').click(); document.querySelector('#wtabs [data-s="dex"]').click();
+    const menu = document.querySelectorAll('#mDex .dexI').length, off = document.querySelectorAll('#mDex .dexI.off').length;
+    const ui = L.ui; ui.coins = true; ui.simG = true;
+    return { noDesc, n: keys.length, home, shown, hiddenWithMenu: card.hidden, menu, off };
+  });
+  expect(r.noDesc).toEqual([]);
+  expect(r.home).toBe(r.n + 1);
+  expect(r.menu).toBe(r.n + 1);
+  expect(r.shown).toBe(true);
+  expect(r.hiddenWithMenu).toBe(true);
+  expect(r.off).toBe(r.n - 4 - 1);   // 基本セットのみの試合:基本の4つとステージ(コイン)以外は薄く出る
 });

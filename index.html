@@ -15,10 +15,13 @@
     <div id="view"></div>
     <div class="win" id="win" hidden>
       <div class="winHead">
-        <div class="wtabs" id="wtabs"><button data-s="match">試合</button><button data-s="shoot">発射</button><button data-s="bulk">検証</button><button data-s="board">盤面</button><button data-s="phys">物理</button><button data-s="save">保存</button></div>
+        <div class="wtabs" id="wtabs"><button data-s="match">試合</button><button data-s="shoot">発射</button><button data-s="bulk">検証</button><button data-s="board">盤面</button><button data-s="phys">物理</button><button data-s="dex">図鑑</button><button data-s="save">保存</button></div>
         <button class="btn x" id="winClose" aria-label="閉じる">×</button>
       </div>
       <div class="winBody">
+        <div data-s="dex" hidden>
+          <div class="dex" id="mDex"></div>
+        </div>
         <div data-s="match" hidden>
           <div class="sub" style="margin-top:0">1ゲームの流れ</div>
           <ol class="flow">
@@ -115,7 +118,13 @@
           <button class="btn y big wide" data-go="off">オフライン対戦</button>
           <button class="btn b big wide" data-go="on">オンライン対戦</button>
           <button class="btn big wide" data-go="lab">ラボ</button>
+          <button class="btn wide" data-go="dex">アイテム図鑑</button>
           <p class="ver" id="verT"></p>
+        </div>
+        <div data-h="dex" hidden>
+          <div class="sub" style="margin-top:0">アイテム図鑑</div>
+          <div class="dex" id="hDex"></div>
+          <button class="btn wide" data-go="top">もどる</button>
         </div>
         <div data-h="off" hidden>
           <div class="sub">人数(1台で交代して遊ぶ)</div>
@@ -163,6 +172,7 @@
       <div class="flash"></div>
       <div class="winCard"><div class="spark"><i>✦</i><i>✦</i><i>✦</i><i>✦</i><i>✦</i></div><div class="crown">🏆</div><div class="wtitle"></div><ol class="rank"></ol><button class="btn y wide" id="winOk">OK</button></div>
     </div>
+    <div class="gdesc" id="gdesc" hidden></div>
     <div class="toast info" id="hint" hidden></div>
     <div class="toast" id="status" hidden></div>
     <div class="bottom" id="bottom">

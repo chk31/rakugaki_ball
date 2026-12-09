@@ -5,6 +5,7 @@
 
    シミュレーション側のフック(決定論のルールを守る:四則演算と sqrt/floor/min/max/abs、角度は R120、乱数は rng)
      name            表示名
+     desc            説明(アイテム図鑑と、選んだときのカードに出す。1〜2文)
      rot / aim       向きを回せる(ui.ang) / 撃つ向きを決める(ui.canV)
      path            なぞって置く(ui.tpath)。{ink()長さの上限, min 最短, start/short 案内, full(n) 上限の知らせ}
      init(x,y,ex)    状態 st の初期値。ex は行動・盤面コードで送る追加の値(省略可)
@@ -40,7 +41,7 @@ const BUMP_H=12,GATE_H=16,TUN_H=16,CAN_R=15,CAN_HOLD=12,TUN_MIN=40,TUN_MAX=8;
 const FAN_R=13,FAN_L=260,FAN_W=44,FAN_A=4200;              // 送風機:本体の半径、風の届く長さ・半幅、風の強さ(px/s²。重力1500よりずっと強い)
 const SPLIT_V=160,SPLIT_MAX=120;                           // 分裂ゲート:左右に分ける速さ、盤面の玉の数の上限(これ以上は割れない)
 const BH_R=110,BH_A=5600,BH_DRAG=.985,BH_CORE=34,BH_FP=22,BH_MAX=3,BH_STAY=240;   // ブラックホール:引き寄せる半径と強さ、中での減速(毎サブステップ)、吸い込む半径、占める半径、1つの玉が吸い込まれる回数の上限、引力圏に続けてこれだけいたら吸い込む(サブステップ=1秒)
-const COIN_R=12,COIN_V=15,COIN_N=3;                        // コイン:半径、玉に足す点、試合で最初に置く数
+const COIN_R=12,COIN_V=5,COIN_N=3;                        // コイン:半径、玉に足す点、試合で最初に置く数
 const HID_INK=200,HID_MIN=24;                              // かくれ線:引ける長さの上限と最短(px)
 /* かくれ線の形の条件:点は 12px ごと(線と同じ)、盤面の範囲の中、道のりは HID_MIN〜HID_INK、始点は置く位置 */
 function hidErr(p){const P=p.st.pts;if(P.length<2)return'線が短すぎます';if(P[0][0]!==p.x||P[0][1]!==p.y)return'線の形式が正しくありません';
@@ -82,7 +83,7 @@ function cpuTunPts(ctl){return strokeOf(ctl.map((q,i)=>{if(!i)return[q[0],q[1]];
 
 const GIM={
   /* バンパー:四角い台。当たった玉を強くはじき(形の bump)、玉1つにつき1回、置いた人に玉の点が入る(打ち直した玉はもう一度) */
-  bumper:{name:'バンパー',rot:1,
+  bumper:{name:'バンパー',desc:'当たった玉を強くはじく。はじいた玉1つにつき1回、その玉の点が置いた人に入る(やり直しゴールから打ち直した玉はもう一度)。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,BUMP_H*1.42+3]],
     shapes(p){const x=p.x,y=p.y,d=dirOf(p.a),h=BUMP_H,o={pid:p.id,bump:1},c=[[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>[x+d[0]*u-d[1]*v,y+d[1]*u+d[0]*v]);return c.map((q,i)=>{const r=c[(i+1)%4];return S(q[0],q[1],r[0],r[1],3,o)})},
     hit(w,b,p){if(!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
@@ -91,7 +92,7 @@ const GIM={
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><circle cx="20" cy="20" r="5" fill="#fff" ${st}/>`},
 
   /* ×3ゲート:当たり判定なし。玉が棒の上を通ると、その玉の点が gateM 倍(1つのゲートにつき1回、打ち直しても持ち越す) */
-  gate:{name:'×3ゲート',rot:1,
+  gate:{name:'×3ゲート',desc:'棒の上を通った玉の点が3倍になる(1つのゲートで1回)。当たり判定はない。盤面の下1/3には置けない。',rot:1,
     fp(p){const d=dirOf(p.a),x=p.x,y=p.y;return[[x-d[0]*GATE_H,y-d[1]*GATE_H,x+d[0]*GATE_H,y+d[1]*GATE_H,8]]},
     pass(w,b,p){if(b.got.includes(p.id))return false;const d=dirOf(p.a);if(ptSeg(b.x,b.y,p.x-d[0]*GATE_H,p.y-d[1]*GATE_H,p.x+d[0]*GATE_H,p.y+d[1]*GATE_H)<12){b.got.push(p.id);b.val*=RS.gateM;w.ev.push({t:'gate',x:p.x,y:p.y,v:b.val})}return false},
     faceKey:()=>RS.gateLow,
@@ -109,7 +110,7 @@ const GIM={
 
   /* トンネル:インクの線のように一筆でなぞって置く(向き・形は自由、長さ tunInk まで)。
      入口は上向きの口で、上から落ちてきた玉だけが入る。道に沿って運び、出口(下向きの口)から真下へ出す。1つの玉は TUN_MAX 回まで */
-  tunnel:{name:'トンネル',hint:'トンネル:入口から出口までなぞる(向きは自由)',
+  tunnel:{name:'トンネル',desc:'入口から出口まで、道をなぞって引く(300pxまで)。上から入った玉を道に沿って運び、出口から真下へ出す。',hint:'トンネル:入口から出口までなぞる(向きは自由)',
     init(x,y,ex){ // 通り道 pts(入口 x,y から出口 x2,y2 まで、12px ごとの整数の点)。pts がなく出口だけある古い形は、まっすぐの道にする
       let pts=ex&&Array.isArray(ex.pts)?ex.pts.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[x,y]):null;
       if(!pts&&ex&&ex.x2!=null&&(Math.round(+ex.x2||0)!==x||Math.round(+ex.y2||0)!==y))pts=strokeOf([[x,y],[Math.round(+ex.x2||0),Math.round(+ex.y2||0)]]);
@@ -140,7 +141,7 @@ const GIM={
         ctl[0]=[Math.round(ctl[0][0]),Math.round(ctl[0][1])];return['tunnel',0,ctl[0][0],ctl[0][1],{pts:cpuTunPts(ctl)},ctl]}}},
 
   /* 大砲:触れた玉を込め(grab)、CAN_HOLD ティック後に決めた向きへ弾として撃ち出す。弾は線を canBrk 区切りまで壊して突き抜ける */
-  cannon:{name:'大砲',aim:1,
+  cannon:{name:'大砲',desc:'触れた玉を込めて、決めた向き(上半分)へ撃ち出す。弾は線を3区切りまで壊して突き抜ける。',aim:1,
     init:(x,y,ex)=>({a:canA(ex&&ex.a!=null?ex.a:90),load:0,t:0}),
     fp:p=>[[p.x,p.y,p.x,p.y,CAN_R+2]],
     shapes:p=>[C(p.x,p.y,CAN_R,{pid:p.id,can:1})],
@@ -168,7 +169,7 @@ const GIM={
     cpu:{cand:(C,x,y,Rn)=>({ex:{a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]}}),tweak(n,Rn){n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)))}}},
 
   /* 送風機:向いている方向へ、帯の中の玉を押し続ける(玉の速さに毎サブステップ FAN_A×DT を足す)。本体には当たる */
-  fan:{name:'送風機',rot:1,
+  fan:{name:'送風機',desc:'向いている方へ風を出し、帯の中の玉を押し続ける。上向きなら玉を持ち上げ、横向きなら流れを曲げる。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,FAN_R+3]],
     shapes:p=>[C(p.x,p.y,FAN_R,{pid:p.id})],
     pass(w,b,p){if(b.proj)return false;const d=dirOf(p.a);if(inBand(b,p,d,FAN_L,FAN_W)){b.vx+=d[0]*FAN_A*DT;b.vy+=d[1]*FAN_A*DT}return false},
@@ -182,7 +183,7 @@ const GIM={
     icon:(c,st)=>`<circle cx="12" cy="20" r="8" fill="${c}" ${st}/><path d="M12 13 L14 20 L12 27 L10 20 Z" fill="#fff" ${st}/><path d="M22 14 H35 M22 20 H37 M22 26 H35" stroke="#5aa9e6" stroke-width="3" stroke-linecap="round"/>`},
 
   /* 分裂ゲート:当たり判定なし。玉が棒の上を通ると、同じ点の玉が2つに割れ、棒の向きに左右へ分かれる(1つのゲートにつき1回) */
-  split:{name:'分裂ゲート',rot:1,
+  split:{name:'分裂ゲート',desc:'通った玉が同じ点の玉2つに割れて、左右に分かれる(1つのゲートで1回)。当たり判定はない。',rot:1,
     fp(p){const d=dirOf(p.a),x=p.x,y=p.y;return[[x-d[0]*GATE_H,y-d[1]*GATE_H,x+d[0]*GATE_H,y+d[1]*GATE_H,8]]},
     pass(w,b,p){if(b.got.includes(p.id))return false;const d=dirOf(p.a);
       if(ptSeg(b.x,b.y,p.x-d[0]*GATE_H,p.y-d[1]*GATE_H,p.x+d[0]*GATE_H,p.y+d[1]*GATE_H)>=12)return false;
@@ -199,7 +200,7 @@ const GIM={
 
   /* ブラックホール:半径 BH_R の中の玉を中心へ引き寄せる(少し減速させるので渦を巻いて落ちる)。中心(BH_CORE)まで来た玉と、引力圏に BH_STAY サブステップ続けていた玉は、置いた人のゴールの真上(発射レールの高さ)から落とし直す。
      1つの玉は BH_MAX 回まで(それ以降は引き寄せるだけ)。当たり判定なし */
-  hole:{name:'ブラックホール',
+  hole:{name:'ブラックホール',desc:'まわりの玉を渦を巻くように吸い寄せる。吸い込んだ玉は、置いた人のゴールの真上から落とし直す(1つの玉につき3回まで)。',
     fp:p=>[[p.x,p.y,p.x,p.y,BH_FP]],
     pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;
       if(d2>=BH_R*BH_R){if(b.bhp===p.id)b.bhp=0;return false}
@@ -218,7 +219,7 @@ const GIM={
     icon:(c,st)=>`<circle cx="20" cy="20" r="15" fill="#7b5cff" opacity=".25"/><path d="M20 6 A14 14 0 0 1 34 20" stroke="${c}" stroke-width="3" fill="none"/><path d="M20 34 A14 14 0 0 1 6 20" stroke="${c}" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="8" fill="#140f2a" ${st}/>`},
 
   /* コイン(ステージギミック):試合の始めに盤面が置く。最初に触れた玉の点に COIN_V を足して消える。当たり判定なし */
-  coin:{name:'コイン',stage:1,
+  coin:{name:'コイン',desc:'ステージギミック。試合の始めに盤面に3枚置かれる。最初に触れた玉の点に+5して消える。',stage:1,
     fp:p=>[[p.x,p.y,p.x,p.y,COIN_R+2]],
     pass(w,b,p){if(p.hp<=0)return false;const dx=b.x-p.x,dy=b.y-p.y,r=COIN_R+BR;if(dx*dx+dy*dy>=r*r)return false;
       b.val+=COIN_V;p.hp=0;w.ev.push({t:'coin',x:p.x,y:p.y,v:b.val});return false},
@@ -231,7 +232,7 @@ const GIM={
 
   /* かくれ線:置いた人にしか見えない線。ふつうの線のように一筆でなぞって引く(長さ HID_INK まで、当たり判定あり)。玉が一度でも当たると全員に見えるようになる。
      ほかの人に場所が分からないよう、重なりの判定に入らない(かくれ線の上にも、かくれ線を他の物の上にも置ける) */
-  hidden:{name:'かくれ線',hidden:1,hint:'かくれ線:相手には見えない線をなぞって引く(玉が当たるとばれる)',
+  hidden:{name:'かくれ線',desc:'置いた人にしか見えない線を、なぞって引く(200pxまで)。玉が当たると全員に見えるようになる。',hidden:1,hint:'かくれ線:相手には見えない線をなぞって引く(玉が当たるとばれる)',
     init(x,y,ex){const pts=ex&&Array.isArray(ex.pts)?ex.pts.slice(0,200).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[x,y]):[[x,y]];return{seen:ex&&ex.seen?1:0,pts:pts.length?pts:[[x,y]]}},
     fp(p){const P=p.st.pts,o=[];if(P.length<2)return[[p.x,p.y,p.x,p.y,LR]];for(let i=1;i<P.length;i++)o.push([P[i-1][0],P[i-1][1],P[i][0],P[i][1],LR]);return o},
     shapes(p){const P=p.st.pts,o=[];for(let i=1;i<P.length;i++)o.push(S(P[i-1][0],P[i-1][1],P[i][0],P[i][1],LR,{pid:p.id}));return o},
@@ -254,7 +255,7 @@ const GIM={
         const z=clampPt(ctl[0][0],ctl[0][1]);ctl[0]=[Math.round(z[0]),Math.round(z[1])];return['hidden',0,ctl[0][0],ctl[0][1],{pts:hidPts(ctl)},ctl]}}},
 
   /* 磁石:半径 MAG_R の中で、2点以上の玉は引き寄せ、1点の玉ははじく(中心に近いほど強い)。本体には当たる */
-  magnet:{name:'磁石',
+  magnet:{name:'磁石',desc:'まわりの2点以上の玉は引き寄せ、1点の玉ははじく。',
     fp:p=>[[p.x,p.y,p.x,p.y,MAG_B+3]],
     shapes:p=>[C(p.x,p.y,MAG_B,{pid:p.id})],
     pass(w,b,p){if(b.proj)return false;const dx=p.x-b.x,dy=p.y-b.y,d2=dx*dx+dy*dy;if(d2>=MAG_R*MAG_R||d2<1e-9)return false;const d=Math.sqrt(d2),k=MAG_A*DT*(1-d/MAG_R)*(b.val>=2?1:-1);b.vx+=dx/d*k;b.vy+=dy/d*k;return false},
@@ -268,7 +269,7 @@ const GIM={
     icon:(c,st)=>`<path d="M10 8 V22 A10 10 0 0 0 30 22 V8" stroke="${c}" stroke-width="8" fill="none" ${st}/><rect x="6" y="5" width="8" height="7" fill="#e8455a"/><rect x="26" y="5" width="8" height="7" fill="#3d7bff"/>`},
 
   /* 低重力エリア:半径 LG_R の円の中では重力が LG_K だけ弱まる(玉に上向きの力を足す)。当たり判定なし。線は円の中にも引ける */
-  lowg:{name:'低重力エリア',
+  lowg:{name:'低重力エリア',desc:'円の中は重力が弱く、玉がふわっと落ちる。円の中にも線を引ける。',
     fp:p=>[[p.x,p.y,p.x,p.y,LG_FP]],
     pass(w,b,p){if(b.proj)return false;const dx=b.x-p.x,dy=b.y-p.y;if(dx*dx+dy*dy<LG_R*LG_R)b.vy-=RS.g*LG_K*DT;return false},
     view({p,add,ghost,base}){ // うっすら青い円と、ゆっくり昇る泡
@@ -281,7 +282,7 @@ const GIM={
     icon:()=>`<circle cx="20" cy="20" r="15" fill="#9fd8ff" stroke="#5aa9e6" stroke-width="2.5"/><path d="M20 28 V12 M14 18 L20 12 L26 18" stroke="#1d2550" stroke-width="3" fill="none" stroke-linecap="round"/>`},
 
   /* ピニャータ:耐久100。玉が当たるたびに PIN_HIT 減る(爆発でも減る)。壊れると玉 PIN_B 個とコイン PIN_C 枚が飛び出す */
-  pinata:{name:'ピニャータ',
+  pinata:{name:'ピニャータ',desc:'玉が当たるたびに耐久が10減る。壊れると玉8個とコイン3枚が飛び出す。',
     fp:p=>[[p.x,p.y,p.x,p.y,PIN_R+3]],
     shapes:p=>[C(p.x,p.y,PIN_R,{pid:p.id})],
     hit(w,b,p){p.hp-=PIN_HIT},
@@ -299,7 +300,7 @@ const GIM={
 
   /* 鬼の首:横顔の石像。向いている方へ、ONI_T ティックごとに ONI_ON ティックのあいだ火を吹く。火(長さ ONI_L、半幅 ONI_W)に入った玉は消え、線とギミックは焼けて耐久が減る。
      火の時刻は盤面のティック数 w.tick で決まる(全員同じ)。本体には当たる */
-  oni:{name:'鬼の首',rot:1,
+  oni:{name:'鬼の首',desc:'2.5秒ごとに、向いている方へ火を吹く。火に入った玉は消え、線やギミックは焼けて少しずつ壊れる。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,ONI_B+3]],
     shapes:p=>[C(p.x,p.y,ONI_B,{pid:p.id})],
     tick(w,p){if(w.tick%ONI_T===ONI_T-ONI_ON)w.ev.push({t:'oniFire',x:p.x,y:p.y});if(oniOn(w.tick))oniBurn(w,p)},
@@ -323,7 +324,7 @@ const GIM={
     icon:(c,st)=>`<circle cx="15" cy="20" r="10" fill="#9aa0b5" stroke="#1d2550" stroke-width="2.5"/><path d="M11 11 L8 3 L15 9" fill="#f2e6c8" stroke="#1d2550" stroke-width="2"/><circle cx="18" cy="17" r="2" fill="#ff2a2a"/><path d="M25 20 L38 14 L34 20 L38 26 Z" fill="#ff7a1a"/><rect x="3" y="31" width="24" height="5" rx="2" fill="${c}" ${st}/>`},
 
   /* 一方通行の柵:矢印の向き(棒に垂直)には通り抜けられ、反対から来た玉ははね返す。壊れない */
-  oneway:{name:'一方通行の柵',rot:1,
+  oneway:{name:'一方通行の柵',desc:'矢印の向きにだけ通れる柵。反対側から来た玉ははね返す。',rot:1,
     fp(p){const d=dirOf(p.a);return[[p.x-d[0]*OW_H,p.y-d[1]*OW_H,p.x+d[0]*OW_H,p.y+d[1]*OW_H,6]]},
     pass(w,b,p){if(b.proj)return false;const d=dirOf(p.a),nx=-d[1],ny=d[0];   // 通れる向き n
       const c=closest(b.x,b.y,p.x-d[0]*OW_H,p.y-d[1]*OW_H,p.x+d[0]*OW_H,p.y+d[1]*OW_H),dx=b.x-c[0],dy=b.y-c[1],d2=dx*dx+dy*dy,R=BR+OW_T;
@@ -345,4 +346,5 @@ const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*
 // ギミックの共通の入口(定義にないフックは何もしない)
 const gReady=p=>{const g=GIM[p.kind];return!g||!g.ready||g.ready(p)};
 const GIM_PLAY=Object.keys(GIM).filter(k=>!GIM[k].stage);   // プレイヤーが置けるギミック
-const GIM_BASIC=['bumper','gate','cannon','tunnel'];          // 基本セット(試合の設定「基本セットのみ」で使えるのはこれだけ)
+const GIM_BASIC=['bumper','gate','cannon','tunnel'];
+const LINE_DESC='手番ごとに決まった長さだけ、なぞって引ける。玉が当たるとはね返す。爆発や大砲で区切りごとに壊れる。';   // 図鑑の「線」          // 基本セット(試合の設定「基本セットのみ」で使えるのはこれだけ)
