@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 
 test.skip(({ browserName, isMobile }) => browserName !== 'chromium' || isMobile, 'WebRTC の自動テストは chromium だけで行う');
 
-async function open(browser, name) {
+async function open(browser, name, code = '7351') {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   if (process.env.THREE_LOCAL) await page.route(/three\.min\.js/, (r) => r.fulfill({ path: process.env.THREE_LOCAL, contentType: 'application/javascript' }));
@@ -14,7 +14,7 @@ async function open(browser, name) {
   await page.waitForFunction(() => !!window.__lab);
   await page.click('[data-go=on]');
   await page.fill('#hName', name);
-  await page.fill('#hCode', '7351');
+  await page.fill('#hCode', code);
   await page.click('#hJoin');
   await page.waitForSelector('[data-h=lobby]:not([hidden])', { timeout: 20000 });
   return page;
@@ -97,4 +97,32 @@ test('2人で部屋に入り、1試合の結果が両方で一致する', async 
   const prev = await B.evaluate(() => window.__lab.match.prev.map((i) => window.__lab.match.names[i]));
   const winNames = res[0].tally[0] === res[0].tally[1] ? 2 : 1; expect(prev.length).toBe(winNames);
   await expect(B.locator('#banner')).toBeVisible();
+});
+
+test('オンラインに CPU を入れられる:人2人+CPU1人の試合が最後まで進み、両方で一致する', async ({ browser }) => {
+  test.setTimeout(200_000);
+  const A = await open(browser, 'ホスト', '7352');
+  const B = await open(browser, 'ゲスト', '7352');
+  await expect(A.locator('#lCount')).toHaveText(/^2人/);
+  await A.click('#lCpuSeg [data-v="1"]');
+  await expect(A.locator('#lCount')).toContainText('CPU1');
+  await expect(A.locator('#lList')).toContainText('CPU1');
+  await A.click('#lLvSeg [data-v="0"]');
+  await A.click('#lStart');
+  for (const p of [A, B]) await p.waitForFunction(() => window.__lab.match && window.__lab.match.net, null, { timeout: 15000 });
+  for (const p of [A, B]) await p.evaluate(() => { window.__lab.ui.speed = 0; });
+  const info = await Promise.all([A, B].map((p) => p.evaluate(() => ({ N: window.__lab.world.N, cpu: window.__lab.match.cpu.slice(), names: window.__lab.match.names.slice() }))));
+  expect(info[0].N).toBe(3); expect(info[1]).toEqual(info[0]);
+  expect(info[0].cpu.filter(Boolean).length).toBe(1);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 180_000) {
+    const r = await Promise.all([A, B].map(step));
+    if (r.every((x) => x === 'done')) break;
+    await A.waitForTimeout(50);
+  }
+  const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab, cs = L.match.cpu.indexOf(true); return { done: L.match.done, hash: L.hashOf(L.world), tally: L.world.tally.slice(0, 3), cpuLines: L.world.pieces.filter((q) => q.owner === cs && q.kind === 'line').length, cpuPut: Object.values(L.match.reveals).some((v) => [v, ...(v.more || [])].some((x) => x.put.includes(cs))) }; })));
+  expect(res[0].done).toBe(true);
+  expect(res[1]).toEqual(res[0]);
+  expect(res[0].cpuLines).toBeGreaterThan(0);
+  expect(res[0].cpuPut).toBe(true);
 });

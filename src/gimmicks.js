@@ -64,7 +64,7 @@ const ONI_DMG=1;                                           // 鬼の首の火:�
 function oniBurn(w,p){const d=dirOf(p.a),pt={x:0,y:0};wreck(w,p,(x,y,m)=>{pt.x=x;pt.y=y;return inBand(pt,p,d,ONI_L,ONI_W+m)?ONI_DMG:0})}
 const OW_H=26,OW_T=4;                                      // 一方通行の柵:長さの半分、柵の太さ(半分)
 const AG_R=80,AG_K=1.8;                                    // 反重力ゾーン:円の半径、上向きの力(重力の何倍。1より大きいと正味で上向き)
-const BTN_R=14,UFO_MIN=5,UFO_MAX=10,DR_W=18;               // ボタン(UFO・ドリル)の半径、UFO で降る玉の数、ドリルの穴の幅の半分(18=玉の直径。穴の幅は玉2つ分の36px。BR は main.js にあるのでここでは数で書く)
+const BTN_R=14,UFO_MIN=5,UFO_MAX=10,DR_W=18,DR_V=2;               // ボタン(UFO・ドリル)の半径、UFO で降る玉の数、ドリルの穴の幅の半分(18=玉の直径。穴の幅は玉2つ分の36px。BR は main.js にあるのでここでは数で書く)、ドリルが進む速さ(px/ティック)
 const VINE_R=BH_R,VINE_HP=20,VINE_SPD=.2,VINE_B=8,VSEED=0x5eed;   // 草の種:蔦の広がる半径(ブラックホールと同じ)、区切りの耐久、伸びる速さ(px/ティック)、枝の数、形を決める種
 const VINE_GMAX=Math.ceil(VINE_R/VINE_SPD);                  // 伸びきるまでのティック数
 const vineR=p=>Math.min(VINE_R,p.st.g*VINE_SPD);            // 今の蔦の届く半径
@@ -395,19 +395,28 @@ const GIM={
     icon:(c,st)=>`<ellipse cx="20" cy="24" rx="16" ry="6" fill="#c9d2e8" stroke="#1d2550" stroke-width="2.5"/><path d="M11 22 A9 9 0 0 1 29 22 Z" fill="${c}" ${st}/><circle cx="10" cy="25" r="1.8" fill="#ffd23f"/><circle cx="20" cy="27" r="1.8" fill="#ffd23f"/><circle cx="30" cy="25" r="1.8" fill="#ffd23f"/><path d="M14 31 L11 38 M26 31 L29 38" stroke="#7b5cff" stroke-width="2" opacity=".7"/>`},
 
   /* ドリルボタン:玉が当たると押されて消え、真下にゴールまで、玉2つ分の幅(DR_W×2)の穴を掘る(線とギミックを壊す) */
-  drill:{name:'ドリルボタン',desc:'玉が当たると(1回だけ)、真下にゴールまで玉2つ分の幅の穴を掘る。間の線やギミックは壊れる。',
-    init:()=>({used:0}),reset(p){p.st.used=0},
+  /* ドリルボタン:当たると(1回だけ)刃が真下へ DR_V px/ティックで進み、通った幅 DR_W の線・ギミックを壊しながらゴールまで掘る。
+     st.d=刃の進んだ深さ。掘っている間は盤面の時間を止めない(busy)。刃は玉をはね返すが、壊れない */
+  drill:{name:'ドリルボタン',desc:'玉が当たると(1回だけ)、ドリルが真下にゆっくり進み、ゴールまで玉2つ分の幅の穴を掘る。通り道の線やギミックは壊れる。',
+    init:()=>({used:0,d:0}),reset(p){p.st.used=0;p.st.d=0},
     fp:p=>[[p.x,p.y,p.x,p.y,BTN_R+3]],
-    shapes:p=>[C(p.x,p.y,BTN_R,{pid:p.id})],
-    hit(w,b,p){if(p.st.used)return;p.st.used=1;p.hp=0;const x=p.x,y0=p.y-BTN_R;
-      wreck(w,p,(qx,qy,m)=>Math.abs(qx-x)-m<DR_W&&qy+m>=y0&&qy-m<=GOALY?999:0);w.ev.push({t:'drill',x,y0,y1:GOALY})},
+    shapes:p=>p.st.used?[C(p.x,p.y+p.st.d,BTN_R-2,{pid:p.id,nodmg:1})]:[C(p.x,p.y,BTN_R,{pid:p.id})],
+    hit(w,b,p){if(p.st.used)return;p.st.used=1;w.ev.push({t:'drill',x:p.x,y0:p.y-BTN_R,y1:GOALY})},
+    busy:p=>!!p.st.used&&p.hp>0,
+    tick(w,p){if(!p.st.used||p.hp<=0)return;const x=p.x,y0=p.y-BTN_R,d=Math.min(GOALY-p.y-BTN_R,p.st.d+DR_V),y1=p.y+d+BTN_R;p.st.d=d;
+      wreck(w,p,(qx,qy,m)=>Math.abs(qx-x)-m<DR_W&&qy+m>=y0&&qy-m<=y1?999:0);
+      if(!(d%24))w.ev.push({t:'drillD',x,y:y1});
+      if(y1>=GOALY){p.hp=0;w.ev.push({t:'drillE',x,y:GOALY})}},
     view({ol,p,add,mat,ghost,base,cx,cy}){ // 丸いボタンの上にドリルの刃。真下に掘る範囲をうっすら示す
       const piv=add(new THREE.Group());piv.position.z=1;
       const btn=M(new THREE.CylinderGeometry(BTN_R/10,BTN_R/10*1.1,.6,24),mat,ol);btn.rotation.x=Math.PI/2;piv.add(btn);
-      const bit=M(new THREE.ConeGeometry(.75,1.9,6),ghost?mat:toon('#b8c0d8'),ol);bit.rotation.x=-Math.PI/2;bit.position.z=1.3;piv.add(bit);
+      const spin=new THREE.Group();spin.rotation.x=-Math.PI/2;spin.position.z=1.3;piv.add(spin);
+      const bit=M(new THREE.ConeGeometry(.75,1.9,6),ghost?mat:toon('#b8c0d8'),ol);spin.add(bit);
       const len=(GOALY-cy)/10,lane=add(new THREE.Mesh(new THREE.PlaneGeometry(DR_W*2/10,len),ghost?base:new THREE.MeshBasicMaterial({color:'#8a5a2b',transparent:true,opacity:.1,depthWrite:false})));lane.position.set(0,-len/2,.07);lane.renderOrder=2;
-      return()=>{bit.rotation.y=performance.now()/1000*6}},
-    fx:{drill(e){for(let y=e.y0;y<e.y1;y+=40)debris(e.x,y,'#8a5a2b',4);boom(e.x,e.y0);floaty(e.x,e.y0-16,'ドリル!','#8a5a2b');SFX.play('boom',{x:e.x})}},
+      return()=>{const t=performance.now()/1000;   // 動き出したら、刃が下を向いて回りながら進む
+        if(p.st.used){spin.rotation.set(0,0,Math.PI);spin.position.set(0,-p.st.d/10-1,1);bit.rotation.y=t*30;btn.scale.z=.4}else bit.rotation.y=t*6}},
+    fx:{drill(e){boom(e.x,e.y0);floaty(e.x,e.y0-16,'ドリル!','#8a5a2b');SFX.play('boom',{x:e.x})},
+      drillD(e){debris(e.x,e.y,'#8a5a2b',3)},drillE(e){debris(e.x,e.y,'#8a5a2b',8);SFX.play('boom',{x:e.x})}},
     hint:'ドリルボタン:当たると真下に穴を掘る',
     icon:(c,st)=>`<circle cx="20" cy="29" r="9" fill="${c}" ${st}/><path d="M14 22 L20 3 L26 22 Z" fill="#b8c0d8" stroke="#1d2550" stroke-width="2.5" stroke-linejoin="round"/><path d="M16 15 L24 13 M17 10 L23 9" stroke="#1d2550" stroke-width="1.8"/>`},
 

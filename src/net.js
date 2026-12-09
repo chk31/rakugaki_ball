@@ -15,7 +15,7 @@
   ];
   const PREFIX = 'tamatori-rakugaki-v1-';
   const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';
-  const MAXP = 4;
+  const MAXP = 6;
 
   let peer = null, isHost = false, code = '', H = null, gen = 0;
   let players = [];      // ホスト側:[{name, conn(ホスト自身は null), on}]
@@ -141,11 +141,12 @@
   // ホストが開始:そのときつながっている人数で始める
   function start(base) {
     if (!isHost) return;
-    players = players.filter(p => p.on); if (players.length < 2) return;
+    // CPU(base.cpuN 人)は人のあとのネットの番号に入る。CPU の行動はホストが代わりに送る
+    players = players.filter(p => p.on); const nc = Math.max(0, Math.min(MAXP - players.length, base.cpuN | 0)); if (players.length + nc < 2) return;
     started = true; hashes = {};
-    const nm = names();
+    const nm = names().concat([...Array(nc).keys()].map(k => 'CPU' + (k + 1)));
     players.forEach((p, i) => {
-      const cfg = Object.assign({}, base, { N: players.length, names: nm, me: i, net: 1 });
+      const cfg = Object.assign({}, base, { N: players.length + nc, cpuN: nc, names: nm, me: i, net: 1 });
       if (p.conn) send(p.conn, { t: 'start', cfg }); else H.start(cfg);
     });
   }

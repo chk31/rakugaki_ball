@@ -834,7 +834,9 @@ test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の
     { const f = (on) => { const w = L.newWorld(2); if (on) w.pieces.push(L.makePiece(w, 'antig', 0, 270, 400, 0)); const b = L.addBall(w, 270, 340, 0, 0); run(w, 40); return b.y; }; o.antig = [f(true), f(false)]; }
     { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'ufo', 0, 270, 400, 1)); L.addBall(w, 270, 350, 0, 200); const ev = run(w, 400); const n = ev.filter((e) => e.t === 'ufo').map((e) => e.n); o.ufo = [n.length, n[0] >= 5 && n[0] <= 10, w.tally[1] === n[0], w.pieces.length]; }
     { const w = L.newWorld(2); w.pieces.push(L.makePiece(w, 'drill', 0, 270, 300, 0)); const ln = L.makeLine(w, L.strokeOf([[200, 500], [340, 500]]), 1), far = L.makeLine(w, L.strokeOf([[60, 600], [150, 600]]), 1); w.pieces.push(ln, far);
-      L.addBall(w, 270, 250, 0, 200); run(w, 30); o.drill = [w.pieces.some((q) => q.kind === 'drill'), ln.hp.some((v) => v <= 0), ln.hp.some((v) => v > 0), far.hp.every((v) => v > 0)]; }
+      L.addBall(w, 270, 250, 0, 200); run(w, 30); const mid = [w.pieces.some((q) => q.kind === 'drill'), ln.hp.every((v) => v > 0)];   // 当たってすぐは、まだ刃が線まで届かない
+      let t = 0; while (L.inPlay(w) && t < 2000) { L.tick(w); w.ev.length = 0; w.done.length = 0; t++; }   // 玉がなくなっても、掘り終わるまで盤面は動く
+      o.drill = [...mid, w.pieces.some((q) => q.kind === 'drill'), ln.hp.some((v) => v <= 0), ln.hp.some((v) => v > 0), far.hp.every((v) => v > 0), t > 60]; }
     { const w = L.newWorld(2); const s = L.makePiece(w, 'seed', 0, 270, 400, 0); w.pieces.push(s); const sh = () => L.GIM.seed.shapes(s).length, n0 = sh(); for (let k = 0; k < 300; k++) L.tick(w); const n1 = sh(); for (let k = 0; k < 400; k++) L.tick(w);
       const c = L.cloneWorld(w); c.pieces[0].st.vh[0] = -5;   // 複製の蔦を切っても元は切れない
       const b = L.addBall(w, 270, 300, 0, 0); run(w, 60); o.seed = [n0, n1 > 0 && n1 < s.st.seg.length, sh() >= s.st.seg.length - 2, s.st.vh[0] > 0, Math.min(...s.st.vh) < 20, b.y < 400]; }
@@ -846,7 +848,27 @@ test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の
   });
   expect(r.antig[0]).toBeLessThan(r.antig[1] - 200);
   expect(r.ufo).toEqual([1, true, true, 0]);
-  expect(r.drill).toEqual([false, true, true, true]);
+  expect(r.drill).toEqual([true, true, false, true, true, true, true]);
   expect(r.seed).toEqual([0, true, true, true, true, true]);
   expect(r.hole).toEqual([true, true, 0]);
+});
+
+test('6人まで遊べる:6人の試合が最後まで進み、盤面コードも6人で読み書きできる', async ({ page }) => {
+  test.setTimeout(120000);
+  const r = await page.evaluate(async () => {
+    const L = window.__lab; L.ui.speed = 0; L.showHome(null); L.ui.coins = false; L.ui.cpuN = 0;
+    L.startMatch(0, { N: 6, seed: 3, wseed: 4, gap: 18, coins: 0, flow: 'l1b6' });
+    const m = L.match, t0 = performance.now();
+    while (!m.done && performance.now() - t0 < 60000) { const f = L.FLOW[m.ph]; if (f.k === 'drop') { if (!m.dropping) L.matchDrop(); } else L.matchPass(); await new Promise((f2) => setTimeout(f2, 30)); }
+    const w = L.world, ord = m.order.length, tl = w.tally.length, sum = w.tally.reduce((a, b) => a + b, 0);
+    w.pieces.push(L.makePiece(w, 'bumper', 0, 200, 300, 5));
+    const d = L.decode(L.encode(w)).w;
+    const duel = L.cpuDuel(9, [0, 0, 0, 0, 0, 0], { pre: false, flow: 'l1b6', coins: 0 });
+    return { done: m.done, ord, tl, sum, n: d.N, own: d.pieces[d.pieces.length - 1].owner, duel: duel.length };
+  });
+  expect(r.done).toBe(true);
+  expect([r.ord, r.tl]).toEqual([6, 6]);
+  expect(r.sum).toBeGreaterThan(0);
+  expect([r.n, r.own]).toEqual([6, 5]);
+  expect(r.duel).toBe(6);
 });
