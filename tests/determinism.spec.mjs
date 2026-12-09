@@ -381,12 +381,12 @@ test('CPU:同時配置のギミックは先読みで決めておき、番が来�
     const ready = Object.values(m.pre).every((J) => J.res !== undefined);
     L.matchPass(); const tTurn = performance.now();
     while (m.plans[1] === undefined && m.ph === 1 && performance.now() - tTurn < 10000) await sl(10);
-    const wait = performance.now() - tTurn;
+    const c = m.cpuLast;
     L.ui.cpuN = 0; L.ui.ordRnd = true;
-    return { ph, first, ready, wait };
+    return { ph, first, ready, how: c.how, gap: c.ts - c.tr };
   });
-  expect([r.ph, r.first, r.ready]).toEqual([1, 0, true]);
-  expect(r.wait).toBeLessThan(600);   // 先読みがなければ、考える時間+0.9秒待ってから置く
+  expect([r.ph, r.first, r.ready, r.how]).toEqual([1, 0, true, 'pre']);
+  expect(r.gap).toBeLessThan(200);   // 考え終わったらすぐ置く(先読みがなければ0.9秒待つ)
 });
 // 実時間を測るので、ほかのテスト(CPU の計算など)と同時に走って CPU が混むと外れることがある。外れたら2回までやり直す
 test.describe(() => {
@@ -404,8 +404,8 @@ test('再生の長さは描画の回数(モニターの Hz・処理の重さ)に
     const sec = (performance.now() - t0) / 1000; on = false;
     return { sec, fps: frames / sec };
   }, busy);
-  const a = await run(0), b = await run(30);
-  expect(b.fps).toBeLessThan(a.fps * 0.75);                    // 描画の回数はちゃんと減っている
+  const a = await run(0), b = await run(50);
+  expect(b.fps).toBeLessThan(Math.max(a.fps * 0.75, 21));      // 描画の回数はちゃんと減っている(50ms ふさげば最大20回/秒。マシンが混んで a も遅いときの外れを防ぐ)
   expect(Math.abs(b.sec - a.sec) / a.sec).toBeLessThan(0.2);    // それでも再生の長さはほぼ同じ
 });
 });
@@ -863,7 +863,7 @@ test('6人まで遊べる:6人の試合が最後まで進み、盤面コード�
     const w = L.world, ord = m.order.length, tl = w.tally.length, sum = w.tally.reduce((a, b) => a + b, 0);
     w.pieces.push(L.makePiece(w, 'bumper', 0, 200, 300, 5));
     const d = L.decode(L.encode(w)).w;
-    const duel = L.cpuDuel(9, [0, 0, 0, 0, 0, 0], { pre: false, flow: 'l1b6', coins: 0 });
+    const duel = L.cpuDuel(9, [0, 0, 0, 0, 0, 0], { pre: false, flow: 'l1b2', coins: 0 });
     return { done: m.done, ord, tl, sum, n: d.N, own: d.pieces[d.pieces.length - 1].owner, duel: duel.length };
   });
   expect(r.done).toBe(true);

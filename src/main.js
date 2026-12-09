@@ -1007,7 +1007,7 @@ function cpuStep(t){
   if(!match.cpuJ||match.cpuJ.k!==k){const sim=simPh(),ti=cpuTi(who),pk=match.ph+':'+ti,pre=match.pre&&match.pre[pk],o={ty:match.cpuTy[who],nd:nextDrop(match.ph,(k2,i)=>dropN(i)),pre};
     match.cpuJ={k,o,pk,g:cpuThink(cloneWorld(world),who,match.cpuLv,f.what,[match.seed,match.ph,ti+100*(match.redo|0)],sim,o),t0:t,res:undefined,sent:false,d0:0}}
   const J=match.cpuJ;
-  if(J.res===undefined){while(performance.now()<end){const r=J.g.next();if(r.done){J.res=r.value;break}}}
+  if(J.res===undefined){while(performance.now()<end){const r=J.g.next();if(r.done){J.res=r.value;J.tr=t;break}}}
   if(J.res!==undefined)runPre();
   // ギミックを先読みで決めてあったら、番が来たらすぐ置く(考えている間をつくらない)
   if(J.res===undefined||J.sent||t-J.t0<(f.what==='g'&&J.o.how==='pre'?0:CPU_WAIT))return;
@@ -1018,6 +1018,7 @@ function cpuStep(t){
   J.sent=true;if(match.pre&&!simPh())delete match.pre[J.pk];   // 同時配置の先読みは、置き直しの候補にも使うので段階の終わりまで残す
   const a=J.res?{k:'place',by:who,tk:turnKey(),p:J.res}:{k:'pass',by:who,tk:turnKey()};
   if(match.net){a.proxy=1;window.NET.send(a)}else act(a);   // オンラインはホストが CPU の代わりに送る(自分の返事待ちにはしない)
+  match.cpuLast={who,how:J.o.how,tr:J.tr,ts:t};   // 確かめ用:考え終わった時刻と置いた時刻
   if(!J.res)notice(pname(who)+'はパスしました');
 }
 /* CPU どうしの試合を画面なしで最後まで進め、得点を返す(強さの比べ合い用。本番の試合と同じ流れ・同じ落とし方・同じ先読み)
