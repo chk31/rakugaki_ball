@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.19.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.19.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -1142,14 +1142,22 @@ function turnFx(){
 // いまの手番の持ち時間(ギミックの手番は線より gplus 秒長い)
 const turnLim=()=>match.limit?match.limit+(FLOW[match.ph].what==='g'?match.gplus|0:0):0;
 // 持ち時間:帯に残り秒と減っていくバーを出し、残り5秒からは赤く点滅して音で知らせる。0秒で自動的にパス
+/* 時間切れのときにギミックを置く場所:画面に出ている仮の置き場所(なぞっている道の先・スマホの仮置き・マウスの位置)。
+   置けるときだけ、置く行動の中身を返す(ふつうに置くときと同じ行動で送るので、オンラインでも全員の結果はそろう) */
+function timeoutCand(){if(!GIM[ui.tool]||penPh()||!myTurn())return null;
+  const tz=isPathTool()&&ui.tpath&&ui.tpath.length>1?ui.tpath[ui.tpath.length-1]:null,q=tz?{x:tz[0],y:tz[1]}:ui.touchPrev||ui.hover;
+  if(!q||q.y<GY0-30||q.y>GYB+30||(isPathTool()&&!tz))return null;const[x,y]=rpt(q);if(checkAt(x,y))return null;
+  const cd=candidate(x,y);if(validate(world,cd)||!gReady(cd))return null;return[cd.kind,cd.a,cd.x,cd.y,cd.st]}
 function turnTimer(){
   if(!inMatch()||!match.limit||FLOW[match.ph].k!=='place'||live||((!match.net||!simPh())&&isCpu(curPlayer())))return;
   const L=turnLim(),rem=L-(performance.now()-match.tStart)/1000,sim=simPh(),who=sim&&match.net?match.me:curPlayer(),mine=!match.net||(sim?!planned(match.me):who===match.me);
   const el=$('tm');if(el){const s=Math.max(0,Math.ceil(rem));el.querySelector('b').textContent=s;el.querySelector('i').style.width=Math.max(0,rem/L*100)+'%';el.classList.toggle('hurry',rem<=5)}
   const sec=Math.ceil(rem);if(rem<=5&&rem>0&&sec!==match.tickS){match.tickS=sec;if(mine)SFX.play('tick',{v:sec})}
   const k=turnKey();
-  if(rem<=0&&mine&&match.toK!==k&&!match.wait){match.toK=k;cancelPend();ui.touchPrev=null;SFX.play('timeup');ui.stroke=null;
-    if(penPh()&&ui.draft.length){notice('時間切れ!引いた線で確定します');commitDraft()}else{notice('時間切れ!パスします');act({k:'pass',by:who,tk:k})}}  // 線の手番は、引いてあった線で確定する
+  if(rem<=0&&mine&&match.toK!==k&&!match.wait){match.toK=k;const tp=timeoutCand();cancelPend();ui.touchPrev=null;SFX.play('timeup');ui.stroke=null;
+    if(penPh()&&ui.draft.length){notice('時間切れ!引いた線で確定します');commitDraft()}
+    else if(tp){notice('時間切れ!いまの位置に置きます');act({k:'place',by:who,tk:k,p:tp})}   // ギミックの手番は、仮置き・マウスの位置・なぞっている道に置けるならそこに置く
+    else{notice('時間切れ!パスします');act({k:'pass',by:who,tk:k})}}  // 線の手番は、引いてあった線で確定する
   // 応答のない人(画面を閉じた・止まった)の番は、ホストが少し待ってから代わりにパスする
   if(match.net&&window.NET.isHost&&sim&&rem<=-12){const ak=match.autoS||(match.autoS={});for(let i=0;i<world.N;i++)if(i!==match.me&&!planned(i)&&!ak[k+':'+i]){ak[k+':'+i]=1;window.NET.send({k:'pass',by:i,proxy:1,tk:k})}}
   else if(match.net&&window.NET.isHost&&!mine&&rem<=-12&&match.hostK!==k){match.hostK=k;window.NET.send({k:'pass',by:who,proxy:1,tk:k})}
@@ -1490,7 +1498,19 @@ renderer.domElement.addEventListener('pointerdown',e=>{if(!placing()||live)retur
   if(e.pointerType==='mouse')return;
   ui.drag={sx:q.x,sy:q.y,bx:ui.touchPrev?ui.touchPrev.x:q.x,by:ui.touchPrev?ui.touchPrev.y:q.y,moved:false,had:!!ui.touchPrev};
   if(!ui.touchPrev){setTouchPrev(q.x,q.y);refreshUI()}try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}});
-renderer.domElement.addEventListener('pointermove',e=>{const q=toBoard(e);
+/* なぞって置くギミック(トンネル)のなぞり終わり。q は最後の位置(なければここまでの道で終える)。
+   マウスはそのまま置く行動を送り、指は仮置きにして「ここに置く」を待つ(どちらも盤面は書き換えず、行動か下書きで送る) */
+function endTdrag(q,mouse){const st=ui.tdrag;ui.tdrag=null;const pg=pathOf(ui.tool)||{ink:()=>0,min:0,short:''};if(q&&!st.stop){const[x,y]=clampPt(q.x,q.y),n=st.pts.length;strokeEnd(st,x,y,pg.ink());if(st.pts.length>n&&n>1&&validate(world,pathCand(st.pts),true))st.pts.length=n}ui.tpath=st.pts;setHint('');
+  if(st.len<pg.min){cancelPend();refreshUI();setStatus(pg.short,true);return}
+  const z=st.pts[st.pts.length-1],m=checkAt(z[0],z[1]);
+  if(mouse){if(m){cancelPend();refreshUI();setStatus('置けません:'+m,true);return}tryPlace(z[0],z[1]);return}
+  setTouchPrev(z[0],z[1]);refreshUI();setStatus(m?'置けません:'+m:'「ここに置く」で確定(なぞり直してもOK)',!!m)}
+/* 線・トンネルをなぞっている途中で、指が画面の下の端まで来たら、そこで引き終える(盤面の端ぎりぎりの点まで)。
+   画面の外へ出ると指の情報が途切れて(pointercancel)、引いた分が消えてしまうため */
+const EDGE_PX=6;
+function edgeEnd(e){if(!(ui.stroke||ui.tdrag)||e.clientY<innerHeight-EDGE_PX)return false;const q=toBoard(e);
+  if(ui.stroke){if(q)moveStroke(q);endStroke(q)}else endTdrag(q,e.pointerType==='mouse');return true}
+renderer.domElement.addEventListener('pointermove',e=>{if(edgeEnd(e))return;const q=toBoard(e);
   if(ui.stroke){if(q)moveStroke(q);return}
   if(ui.tdrag){if(q&&!ui.tdrag.stop){const[x,y]=clampPt(q.x,q.y);const pg=pathOf(ui.tool),td=ui.tdrag,n=td.pts.length;if(pg&&strokeAdd(td,x,y,pg.ink())&&!td.full){td.full=true;setStatus(pg.full(pg.ink()),true)}
     if(td.pts.length!==n&&n>=1)stopAt(td,Math.max(n,2),pts=>pts.length>1&&gimHit(pathCand(pts)));   // ほかのギミックに重なる直前で止める(線との重なりやはみ出しでは止めず、そのまま伸ばせる)
@@ -1500,14 +1520,10 @@ renderer.domElement.addEventListener('pointermove',e=>{const q=toBoard(e);
   const x=Math.max(2,Math.min(W-2,d.bx+dx)),y=Math.max(GY0-30,Math.min(GYB+30,d.by+dy));const old=ui.touchPrev;setTouchPrev(x,y);
   if(!old||Math.round(old.x)!==Math.round(x)||Math.round(old.y)!==Math.round(y)){const m=checkAt(Math.round(x),Math.round(y));setStatus(m?'置けません:'+m:'「ここに置く」で確定',!!m);refreshUI()}});
 renderer.domElement.addEventListener('pointerleave',()=>{ui.hover=null});
-renderer.domElement.addEventListener('pointercancel',()=>{if(ui.stroke){ui.stroke=null;draftKey=''}if(ui.tdrag){ui.tdrag=null;cancelPend();refreshUI()}ui.drag=null});
+renderer.domElement.addEventListener('pointercancel',e=>{if(ui.stroke)endStroke(null);if(ui.tdrag)endTdrag(null,e.pointerType==='mouse');ui.drag=null});   // 画面の外へ出たなどで途切れたら、そこまでで引き終える
 renderer.domElement.addEventListener('pointerup',e=>{const q=toBoard(e);
   if(ui.stroke){endStroke(q);return}
-  if(ui.tdrag){const st=ui.tdrag;ui.tdrag=null;const pg=pathOf(ui.tool)||{ink:()=>0,min:0,short:''};if(q&&!st.stop){const[x,y]=clampPt(q.x,q.y),n=st.pts.length;strokeEnd(st,x,y,pg.ink());if(st.pts.length>n&&n>1&&validate(world,pathCand(st.pts),true))st.pts.length=n}ui.tpath=st.pts;setHint('');
-    if(st.len<pg.min){cancelPend();refreshUI();setStatus(pg.short,true);return}
-    const z=st.pts[st.pts.length-1],m=checkAt(z[0],z[1]);
-    if(e.pointerType==='mouse'){if(m){cancelPend();refreshUI();setStatus('置けません:'+m,true);return}tryPlace(z[0],z[1]);return}
-    setTouchPrev(z[0],z[1]);refreshUI();setStatus(m?'置けません:'+m:'「ここに置く」で確定(なぞり直してもOK)',!!m);return}
+  if(ui.tdrag){endTdrag(q,e.pointerType==='mouse');return}
   if(!q)return;
   if(ui.stamp&&canStamp()){placeStamp(q);return}
   if(ui.tool==='erase'){if(live)return;const h=pieceAt(q);if(h){pushUndo();world.pieces=world.pieces.filter(z=>z!==h.p);changed();SFX.play('erase',{x:q.x})}return}

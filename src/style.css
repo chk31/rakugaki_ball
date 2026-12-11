@@ -37,7 +37,6 @@ label.sw input:focus-visible+i{outline:3px solid var(--blue);outline-offset:2px}
 .dk:hover{background:var(--well)}
 .dk.on{background:var(--yellow);box-shadow:inset 0 0 0 3px var(--ink)}
 .dock .btn.big{margin-left:4px}
-#placeBtn{position:absolute;right:14px;bottom:calc(var(--bot) + 6px);z-index:4}
 .floaty{position:absolute;pointer-events:none;font-weight:800;font-size:24px;color:#fff;-webkit-text-stroke:5px var(--ink);paint-order:stroke;transform:translate(-50%,-50%);white-space:nowrap;z-index:2}
 .sheet{position:absolute;z-index:5;right:max(16px,env(safe-area-inset-right,0px));top:76px;bottom:calc(96px + env(safe-area-inset-bottom,0px));width:390px;display:flex;flex-direction:column;background:var(--card);border:3px solid var(--ink);border-radius:22px;box-shadow:0 6px 0 var(--ink);animation:pop .16s ease-out}
 @keyframes pop{from{transform:translateY(10px) scale(.98);opacity:0}}
@@ -108,13 +107,20 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
   .sheetBody{padding:10px 12px 12px}
   .sheet{max-height:48%}
 }
-@media(prefers-reduced-motion:reduce){.btn{transition:none}.sheet{animation:none}}
+@media(prefers-reduced-motion:reduce){.btn{transition:none}.btn.ok{animation:none}.sheet{animation:none}}
 @media(max-width:700px){.toolwrap{display:flex;overflow-x:auto;gap:6px;padding:2px 2px 6px}.toolwrap .tools{display:contents}.toolwrap .sub,.hpinfo{display:none}.tool{flex:0 0 66px}.tool svg{width:26px;height:26px}}
 .params{display:grid;gap:8px}
 .params label.rng{grid-template-columns:8.5em minmax(0,1fr) 4.6em;font-size:13px}
 .bottom{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:7px;padding:0 max(10px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px));z-index:4;pointer-events:none}
 .bottom>*{width:100%;max-width:900px}
-.actions{display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none}
+.actions{display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);align-items:center;gap:8px;pointer-events:none}
+/* 左:操作のボタン群/真ん中:決定(ここに置く・確定)/右:撃つ。真ん中の決定は大きく、使えるときはまわりに光の輪が脈打つ */
+.actions>.agroup{grid-column:1;justify-self:start}.actions>.okgroup{grid-column:2;display:flex;gap:6px}.actions>#fabShoot{grid-column:3;justify-self:end}
+.okgroup{pointer-events:none}.okgroup>*{pointer-events:auto}
+.btn.ok{height:56px;padding:0 22px;font-size:20px;border-radius:18px;white-space:nowrap;box-shadow:0 5px 0 var(--ink)}
+.btn.ok:not(:disabled){animation:okPop 1.4s ease-in-out infinite}
+.btn.ok:disabled{opacity:.55}
+@keyframes okPop{0%,100%{box-shadow:0 5px 0 var(--ink),0 0 0 0 rgba(46,207,150,.55)}50%{box-shadow:0 5px 0 var(--ink),0 0 0 9px rgba(46,207,150,0)}}   /* 位置は動かさず、まわりに光の輪が広がる */
 .actions>*{pointer-events:auto}
 .agroup{display:flex;gap:6px;align-items:center;background:#ffffffee;border:3px solid var(--ink);border-radius:18px;padding:5px;box-shadow:0 4px 0 var(--ink)}
 .ab{width:46px;padding:0;font-size:22px}
@@ -139,7 +145,7 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
   .prow2 .owners{gap:4px}.prow2 .owners button{width:30px;height:30px;font-size:12px}
   .palette .tool{flex:0 0 64px;white-space:nowrap;font-size:12px;letter-spacing:-.03em}.palette .tool svg{width:26px;height:26px}
   .ab{width:42px;font-size:20px}.agroup{gap:4px;padding:4px}
-  #placeBtn{padding:0 10px;font-size:14px}
+  .btn.ok{height:50px;padding:0 14px;font-size:17px}
 }
 /* メインメニュー */
 .home{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(127,216,255,.55);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}

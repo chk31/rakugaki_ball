@@ -965,3 +965,33 @@ test('置く前の確かめ(なぞり・選んだギミックの仮表示・CPU 
   await page.evaluate(() => { const L = window.__lab; L.cpuThinkNow(L.world, 1, 0, 't'); L.cpuThinkNow(L.world, 0, 1, 'g'); });
   expect(await page.evaluate(() => window.__lab.syncHash(window.__lab.world))).toBe(h0);
 });
+
+test('ギミックの手番で時間切れになったら、仮置きの位置に置く', async ({ page }) => {
+  await page.evaluate(() => { const L = window.__lab; L.ui.cpuN = 0; L.ui.offTimer = 1; L.ui.rule.flow = 'g1b3'; L.ui.rule.coins = 0; L.startMatch(2); });
+  const r = await page.evaluate(async () => {
+    const L = window.__lab, m = L.match, who = L.curPlayer();
+    L.ui.tool = 'bumper'; L.ui.touchPrev = { x: 270, y: 400 }; m.tStart = performance.now() - 1e6;
+    await new Promise((ok) => setTimeout(ok, 400));
+    const pl = m.plans && m.plans[who], put = L.world.pieces.find((p) => p.kind === 'bumper' && p.owner === who);
+    return { pl: pl ? [pl[0], pl[2], pl[3]] : null, put: put ? [put.kind, put.x, put.y] : null };
+  });
+  expect(r.pl || r.put).toEqual(['bumper', 270, 400]);
+});
+
+test('線とトンネルをなぞっている途中で画面の下の端まで来たら、そこで引き終える(引いた分は消えない)', async ({ page }) => {
+  const vh = page.viewportSize().height;
+  const drag = async (tool) => {
+    await page.evaluate((t) => { const L = window.__lab; L.showHome(null); L.world.pieces.length = 0; L.ui.tool = t; L.ui.tab = t === 'pen' ? 't' : 'g'; L.changed(); }, tool);
+    const a = await page.evaluate(() => window.__lab.proj(200, 300, 2.4));
+    await page.mouse.move(a[0], a[1]); await page.mouse.down();
+    await page.mouse.move(a[0] + 10, a[1] + 120, { steps: 8 });
+    await page.mouse.move(a[0] + 20, vh - 1, { steps: 12 });   // 画面の下の端
+    const mid = await page.evaluate(() => [!!window.__lab.ui.stroke, window.__lab.world.pieces.map((p) => p.kind)]);
+    await page.mouse.up();
+    return mid;
+  };
+  // 端に来た時点(指を離す前)で引き終わり、盤面に置かれている
+  expect(await drag('pen')).toEqual([false, ['line']]);
+  const tun = await drag('tunnel');
+  expect(tun[1]).toEqual(['tunnel']);
+});
