@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.19.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.19.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -467,7 +467,8 @@ function syncBalls(){syncGclose();
   for(const b of world.balls){let o=ballObjs.get(b.id);if(!o){const m=ballMesh();const t=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff}));o={m,t,tr:[],val:1,lab:null};scene.add(m);scene.add(t);ballObjs.set(b.id,o)}
     o.m.position.set(X(b.x),Y(b.y),b.tun?.3:b.rock?rb(b)/10+.3:1.2);const hot=b.val>=FIRE_V&&!b.tun;o.m.material=b.rock?rockMat:b.proj?projMat:b.tun?tunMat:hot?fireMat:b.val>1?gold:b.boom?toon(b.boom>2?'#ff8a8a':'#ffd0d0'):ballMat;o.m.scale.setScalar(b.rock?rb(b)/BR:b.proj?1.25:1);if(b.rock)o.m.rotation.set(b.y/20,b.x/20,0);
     if(b.val!==o.val){o.val=b.val;if(o.lab)scene.remove(o.lab);o.lab=null;if(b.val>1){o.lab=textSprite('×'+b.val,'#ffd23f');o.lab.scale.set(2.4,1.2,1);o.lab.renderOrder=9;o.lab.material.depthTest=false;scene.add(o.lab)}}
-    if(hot&&!o.glow){o.glow=fireSpr(.95);scene.add(o.glow);o.t.material.color.set('#ff7a1a')}else if(!hot&&o.glow){scene.remove(o.glow);o.glow.material.dispose();o.glow=null;o.t.material.color.set('#ffffff')}
+    if(hot&&!o.glow){o.glow=fireSpr(.95);scene.add(o.glow)}else if(!hot&&o.glow){scene.remove(o.glow);o.glow.material.dispose();o.glow=null}
+    {const tc=b.proj?'#ff7a3d':hot?'#ff7a1a':'#ffffff';if(o.tc!==tc){o.tc=tc;o.t.material.color.set(tc)}if(b.proj&&live&&Math.random()<.45)sparks(b.x,b.y,Math.random()<.5?'#ffd23f':'#ff7a3d',1,5,1.6)}   // 大砲の弾は火花を散らして飛ぶ
     if(o.lab)o.lab.position.set(X(b.x),Y(b.y)+1.6,DEP+1.5);
     o.tr.push(new THREE.Vector3(X(b.x),Y(b.y),1.2));if(o.tr.length>14)o.tr.shift();o.t.geometry.setFromPoints(o.tr)}
 }
@@ -475,6 +476,30 @@ const starTex=(()=>{const c=document.createElement('canvas');c.width=c.height=12
 const ringTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.strokeStyle='#ffffff';g.lineWidth=10;g.beginPath();g.arc(64,64,54,0,7);g.stroke();g.strokeStyle='#ff7a3d';g.lineWidth=4;g.beginPath();g.arc(64,64,48,0,7);g.stroke();return new THREE.CanvasTexture(c)})();
 function boom(x,y){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:starTex,transparent:true}));s.position.set(X(x),Y(y),DEP+2);scene.add(s);fx.push({o:s,t:0,d:.45,k:'boom'});const r=new THREE.Sprite(new THREE.SpriteMaterial({map:ringTex,transparent:true}));r.position.set(X(x),Y(y),DEP+1.5);scene.add(r);fx.push({o:r,t:0,d:.4,k:'ring',s:RS.boomR/10*2});debris(x,y,'#ffd23f',10)}
 function debris(x,y,col,n){for(let i=0;i<n;i++){const m=M(new THREE.BoxGeometry(.6,.6,.6),toon(col));m.position.set(X(x),Y(y),DEP);scene.add(m);fx.push({o:m,t:0,d:.7,k:'deb',vx:(Math.random()-.5)*22,vy:Math.random()*18+4,vz:Math.random()*12})}}
+/* ---- 基本セットの演出の部品(描画だけ。シミュレーションには触れない) ----
+   紺の縁取りの白い絵を、スプライトの色で染めて使う(明るい盤面でも見える)。星の粒 sparks・広がる輪 halo・煙 puffs。
+   数は PFX_MAX まで(多い試合でも重くしない)。演出を減らす設定(juice が切)では粒を半分にする */
+const mkTex=f=>{const c=document.createElement('canvas');c.width=c.height=128;f(c.getContext('2d'));const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t};
+const sparkTex=mkTex(g=>{g.translate(64,64);g.lineJoin='round';g.beginPath();for(let i=0;i<8;i++){const r=i%2?17:54,a=i*Math.PI/4-Math.PI/2;g.lineTo(Math.cos(a)*r,Math.sin(a)*r)}g.closePath();g.lineWidth=12;g.strokeStyle='#1d2550';g.stroke();g.fillStyle='#fff';g.fill()});
+const haloTex=mkTex(g=>{g.beginPath();g.arc(64,64,48,0,7);g.lineWidth=24;g.strokeStyle='#1d2550';g.stroke();g.lineWidth=14;g.strokeStyle='#fff';g.stroke()});
+const cloudTex=mkTex(g=>{const cs=[[64,72,30],[36,76,22],[92,76,22],[64,46,24]];g.fillStyle='#1d2550';for(const[x,y,r]of cs){g.beginPath();g.arc(x,y,r+6,0,7);g.fill()}g.fillStyle='#fff';for(const[x,y,r]of cs){g.beginPath();g.arc(x,y,r,0,7);g.fill()}});
+// ×3ゲートの光の帯(斜めの縞が流れる)と、トンネルの入口の下向きの矢印(流れる)。全部のゲート・トンネルで1つを使い回す
+const gateFlow=(()=>{const c=document.createElement('canvas');c.width=64;c.height=32;const g=c.getContext('2d');g.fillStyle='rgba(255,255,255,.85)';for(let x=-32;x<96;x+=32){g.beginPath();g.moveTo(x,32);g.lineTo(x+12,32);g.lineTo(x+28,0);g.lineTo(x+16,0);g.closePath();g.fill()}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(4,1);return{tex:t,mat:new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,opacity:.8})}})();
+const tunChev=(()=>{const c=document.createElement('canvas');c.width=64;c.height=64;const g=c.getContext('2d');g.strokeStyle='rgba(159,216,255,.95)';g.lineWidth=9;g.lineCap='round';g.lineJoin='round';g.beginPath();g.moveTo(14,18);g.lineTo(32,40);g.lineTo(50,18);g.stroke();
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(3,1);return{tex:t,mat:new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false})}})();
+const beadGeo=new THREE.SphereGeometry(.32,10,8),beadMat=new THREE.MeshBasicMaterial({color:'#f2fbff'});   // トンネルの中を流れる光の粒
+const pfx=[],PFX_MAX=360;
+function pSpr(tex,col,op){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,color:new THREE.Color(col),transparent:true,depthWrite:false,opacity:op??1}));s.renderOrder=8;return s}
+function sparks(x,y,col,n,sp,z){n=juice?n:Math.ceil(n/2);for(let i=0;i<n&&pfx.length<PFX_MAX;i++){const a=Math.random()*Math.PI*2,v=(sp||14)*(.45+Math.random()*.7),s=pSpr(sparkTex,col);s.position.set(X(x),Y(y),z??DEP+1.6);s.material.rotation=Math.random()*3;scene.add(s);
+  pfx.push({s,t:0,d:.45+Math.random()*.3,vx:Math.cos(a)*v,vy:Math.sin(a)*v,grav:-18,drag:.9,spin:(Math.random()-.5)*12,s0:2.2+Math.random()*1.2,s1:.3})}}
+function halo(x,y,col,size,d,z){if(pfx.length>=PFX_MAX)return;const s=pSpr(haloTex,col);s.position.set(X(x),Y(y),z??DEP+1.2);scene.add(s);pfx.push({s,t:0,d:(d||.35)*1.3,vx:0,vy:0,s0:size*.4,s1:size*1.5,ease:1})}
+// 煙:(dx,dy) は盤面の上向きが +y の向き。少し上へ上りながら広がって消える
+function puffs(x,y,dx,dy,n){for(let i=0;i<n&&pfx.length<PFX_MAX;i++){const v=4+Math.random()*7,s=pSpr(cloudTex,'#ffffff',.95);s.position.set(X(x),Y(y),DEP+1.8);s.material.rotation=Math.random()*6;scene.add(s);
+  pfx.push({s,t:0,d:.55+Math.random()*.35,vx:dx*v+(Math.random()-.5)*4,vy:dy*v+(Math.random()-.5)*4,grav:3,drag:.86,spin:(Math.random()-.5)*2,s0:1.8,s1:4.6+Math.random()*1.6,op:.95,ease:1})}}
+function runPfx(dt){for(let i=pfx.length-1;i>=0;i--){const f=pfx[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.s);f.s.material.dispose();pfx.splice(i,1);continue}
+  if(f.drag){const m=Math.pow(f.drag,dt*60);f.vx*=m;f.vy*=m}f.vy+=(f.grav||0)*dt;f.s.position.x+=f.vx*dt;f.s.position.y+=f.vy*dt;
+  const e=f.ease?1-(1-k)**3:k,sc=f.s0+(f.s1-f.s0)*e;f.s.scale.set(sc,sc,1);f.s.material.opacity=(f.op??1)*(k<.6?1:1-(k-.6)/.4);if(f.spin)f.s.material.rotation+=f.spin*dt}}
 function floaty(x,y,txt,col,small){const v=new THREE.Vector3(X(x),Y(y),DEP+1).project(camera);const r=view.getBoundingClientRect();const el=document.createElement('div');el.className='floaty';if(small)el.style.fontSize='16px';el.textContent=txt;el.style.color=col;el.style.left=((v.x+1)/2*r.width)+'px';el.style.top=((1-v.y)/2*r.height)+'px';view.parentElement.appendChild(el);const t0=performance.now();const an=()=>{const k=(performance.now()-t0)/900;if(k>=1){el.remove();return}el.style.transform=`translate(-50%,${-50-k*120}%)`;el.style.opacity=String(1-k*k);requestAnimationFrame(an)};an()}
 function runFx(dt){for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.o);fx.splice(i,1);continue}
   if(f.k==='boom'){const s=1+k*9;f.o.scale.set(s,s,1);f.o.material.opacity=1-k;f.o.material.rotation=k*2}
@@ -1645,7 +1670,7 @@ function frame(t){
   syncPieces();syncBalls();
   for(const p of world.pieces)if(p._f>0)p._f=Math.max(0,p._f-dt*5);
   launcher.visible=!match;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
-  updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);runFire(dt);syncGoals(dt);
+  updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);runFire(dt);runPfx(dt);syncGoals(dt);
   let sx=0,sy=0;if(shake.a>.01){shake.t+=dt;const r=.85+Math.random()*.3;sy=Math.sin(shake.t*78)*shake.a*r;sx=shake.big?Math.sin(shake.t*61+1.3)*shake.a*.8*r:0;shake.a*=Math.exp(-dt*(shake.big?8:12));if(shake.a<=.01)shake.big=false}
   camera.position.x+=sx;camera.position.y+=sy;renderer.render(scene,camera);camera.position.x-=sx;camera.position.y-=sy;
 }

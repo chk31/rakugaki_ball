@@ -114,8 +114,14 @@ const GIM={
     fp:p=>[[p.x,p.y,p.x,p.y,BUMP_H*1.42+3]],
     shapes(p){const x=p.x,y=p.y,d=dirOf(p.a),h=BUMP_H,o={pid:p.id,bump:1},c=[[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>[x+d[0]*u-d[1]*v,y+d[1]*u+d[0]*v]);return c.map((q,i)=>{const r=c[(i+1)%4];return S(q[0],q[1],r[0],r[1],3,o)})},
     hit(w,b,p){if(!b.rock&&!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
-    view({ol,p,add,mat,ghost,rz}){const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;const t=add(M(new THREE.TorusGeometry(.7,.25,10,20),ghost?mat:white,ol));t.position.z=2.3;return()=>{const s=1+(p._f||0)*.35;t.scale.set(s,s,1)}},
-    hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
+    view({ol,p,add,mat,ghost,rz}){ // 台(角に金の鋲)と、白い輪・金の芯の頭。当たると頭が沈んで輪が広がり、芯が光る
+      const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;
+      if(!ghost){const c=Math.cos(rz),sn=Math.sin(rz);for(const[u,v]of[[-.82,-.82],[.82,-.82],[.82,.82],[-.82,.82]]){const k=add(M(dotGeo,gold));k.position.set(u*c-v*sn,u*sn+v*c,2.02);k.scale.setScalar(1.15)}}
+      const cap=add(new THREE.Group());cap.position.z=1.95;
+      const t=M(new THREE.TorusGeometry(.7,.25,10,24),ghost?mat:white,ol);t.position.z=.35;cap.add(t);
+      const cm=ghost?mat:fresh('#ffd23f'),core=M(new THREE.SphereGeometry(.44,18,12),cm,ol);core.scale.z=.6;core.position.z=.32;cap.add(core);
+      return()=>{const f=p._f||0,s=1+f*.4;t.scale.set(s,s,1);cap.scale.z=1-f*.45;if(!ghost)cm.emissive.setRGB(f*.9,f*.6,f*.15)}},
+    hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v});const c=ownCol(p.owner);halo(p.x,p.y,c,5.5,.3);sparks(p.x,p.y,c,Math.min(9,3+Math.floor((e.v||0)/150)),16)},
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><circle cx="20" cy="20" r="5" fill="#fff" ${st}/>`},
 
   /* ×3ゲート:当たり判定なし。玉が棒の上を通ると、その玉の点が gateM 倍(1つのゲートにつき1回、打ち直しても持ち越す) */
@@ -127,12 +133,16 @@ const GIM={
       c.fillStyle='rgba(29,37,80,.13)';c.fillRect(x0,y,x1-x0,GYB-y);c.strokeStyle='rgba(29,37,80,.55)';c.lineWidth=3;c.setLineDash([12,8]);c.beginPath();c.moveTo(x0,y);c.lineTo(x1,y);c.stroke();c.setLineDash([]);
       c.fillStyle='rgba(29,37,80,.7)';c.font='800 22px "M PLUS Rounded 1c",sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText('×3ゲートはここに置けません',W/2,(y+GYB)/2)},
     check(c){if(RS.gateLow>0){const fp=fpOf(c),lim=gateLim();if(fp[0][1]>lim||fp[0][3]>lim)return'×3ゲートは点線より下に置けません'}return''},
-    view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と光の帯、倍率の札
+    view({ol,p,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と光の帯、倍率の札
       const e=[L(cx-d[0]*GATE_H,cy-d[1]*GATE_H),L(cx+d[0]*GATE_H,cy+d[1]*GATE_H)],dx=e[1][0]-e[0][0],dy=e[1][1]-e[0][1],Ln=Math.sqrt(dx*dx+dy*dy)||1,ux=dx/Ln,uy=dy/Ln,ex0=e[0][0]-ux*.3,ey0=e[0][1]-uy*.3,ex1=e[1][0]+ux*.3,ey1=e[1][1]+uy*.3;
-      for(const[px,py]of[[ex0,ey0],[ex1,ey1]]){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
-      const band=add(localCap(ex0*10,-ey0*10,ex1*10,-ey1*10,4,ghost?base:toon('#ffd23f',{transparent:true,opacity:.55}),false));band.position.z=.3;
-      const tag=add(textSprite('×'+RS.gateM,'#ffd23f'));tag.position.set(0,0,DEP+1.4);tag.scale.set(2.6,1.3,1)},
-    fx:{gate(e){floaty(e.x,e.y-16,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}},
+      for(const[px,py]of[[ex0,ey0],[ex1,ey1]]){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0);if(!ghost){const k=add(M(new THREE.SphereGeometry(.52,16,10),gold,ol));k.position.set(px,py,DEP+.8)}}   // 柱の頭は金の玉
+      const bm=ghost?base:toon('#ffd23f',{transparent:true,opacity:.55}),band=add(localCap(ex0*10,-ey0*10,ex1*10,-ey1*10,4,bm,false));band.position.z=.3;
+      let flow=null;if(!ghost){flow=add(new THREE.Mesh(new THREE.PlaneGeometry(Ln+.5,.62),gateFlow.mat));flow.position.set((ex0+ex1)/2,(ey0+ey1)/2,DEP+.45);flow.rotation.z=Math.atan2(dy,dx);flow.renderOrder=2}   // 流れる光の縞
+      const tag=add(textSprite('×'+RS.gateM,'#ffd23f'));tag.position.set(0,0,DEP+1.4);tag.scale.set(2.6,1.3,1);
+      return()=>{if(ghost)return;const t=performance.now()/1000,f=p._f||0,s=1+f*.6;gateFlow.tex.offset.x=-(t*.9%1);
+        tag.position.z=DEP+1.4+Math.sin(t*2.6+cx*.05)*.18;tag.scale.set(2.6*s,1.3*s,1);bm.opacity=.55+f*.4;bm.emissive.setRGB(f*.8,f*.6,0)}},   // 札はふわふわ浮く。玉が通ると光る
+    fx:{gate(e){floaty(e.x,e.y-16,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v});halo(e.x,e.y,'#ffd23f',6.5,.4);
+      const g=world.pieces.find(q=>q.kind==='gate'&&q.x===e.x&&q.y===e.y);if(g){g._f=1;const d=dirOf(g.a);for(const k of[-1,-.5,0,.5,1])sparks(g.x+d[0]*GATE_H*k,g.y+d[1]*GATE_H*k,k?'#ffd23f':'#ffffff',2,12)}}},
     icon:(c,st)=>`<rect x="4" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><rect x="31" y="9" width="5" height="22" rx="2" fill="${c}" ${st}/><rect x="9" y="16" width="22" height="8" rx="3" fill="#ffd23f" ${st}/><text x="20" y="23" font-size="9" font-weight="800" text-anchor="middle" fill="#1d2550">×3</text>`},
 
   /* トンネル:インクの線のように一筆でなぞって置く(向き・形は自由、長さ tunInk まで)。
@@ -153,13 +163,22 @@ const GIM={
     rnd:(R,x,y)=>({pts:strokeOf([[x,y],clampPt(x+Math.floor(R()*121)-60,y+Math.floor(R()*121)-30),clampPt(x+Math.floor(R()*201)-100,y+40+Math.floor(R()*160))].map(q=>[Math.round(q[0]),Math.round(q[1])]),RS.tunInk)}),
     intent:c=>({pts:c.p.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[0,0])}),
     view({ol,p,add,mat,ghost,base,L,cx,cy}){ // 入口(上向きの口)と出口(下向きの口)の枠、なぞった道に沿った透明な管
+      // 口:紺の穴・持ち主の色の縁・外側に金の縁。入口の穴には下向きの矢印が流れ、出口の矢印は上下にはずむ
       const frame=(ex,ey,down)=>{const a=L(ex-TUN_H,ey),b2=L(ex+TUN_H,ey);const hole=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,8,ghost?base:navy,false));hole.scale.z=.25;const rim=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,10.5,mat,ol));rim.scale.z=.18;rim.position.z=-.05;
-        if(down){const ar=add(arrowMesh(ghost?mat:white)),c=L(ex,ey);ar.position.set(c[0],c[1],1.2);ar.rotation.z=-Math.PI/2;ar.scale.setScalar(.7)}};   // 出口には下向きの矢印
-      frame(cx,cy,false);
-      if(hasExit(p)){frame(p.st.x2,p.st.y2,true);
+        if(!ghost){const tr=add(localCap(a[0]*10,-a[1]*10,b2[0]*10,-b2[1]*10,12.6,gold,ol));tr.scale.z=.12;tr.position.z=-.12}
+        const c=L(ex,ey);let ar=null;
+        if(down){ar=add(arrowMesh(ghost?mat:white));ar.position.set(c[0],c[1],1.2);ar.rotation.z=-Math.PI/2;ar.scale.setScalar(.7)}   // 出口には下向きの矢印
+        else if(!ghost){const ch=add(new THREE.Mesh(new THREE.PlaneGeometry((2*TUN_H-6)/10,1.25),tunChev.mat));ch.position.set(c[0],c[1],.7);ch.renderOrder=2}
+        return{ar,c}};
+      frame(cx,cy,false);let out=null,beads=[],cum=null,tot=0,V=null;
+      if(hasExit(p)){out=frame(p.st.x2,p.st.y2,true);
         const P=p.st.pts,path=new THREE.CurvePath(),v=P.map(q=>{const c=L(q[0],q[1]);return new THREE.Vector3(c[0],c[1],1.2)});for(let i=1;i<v.length;i++)path.add(new THREE.LineCurve3(v[i-1],v[i]));
-        const tube=add(new THREE.Mesh(new THREE.TubeGeometry(path,Math.min(400,v.length*3),1.25,8,false),ghost?base:new THREE.MeshToonMaterial({color:'#9fd8ff',gradientMap:grad,transparent:true,opacity:.3,depthWrite:false})));tube.castShadow=false}},
-    fx:{tunIn:e=>SFX.play('tunIn',{x:e.x}),tunOut:e=>SFX.play('tunOut',{x:e.x})},
+        const tube=add(new THREE.Mesh(new THREE.TubeGeometry(path,Math.min(400,v.length*3),1.25,8,false),ghost?base:new THREE.MeshToonMaterial({color:'#9fd8ff',gradientMap:grad,transparent:true,opacity:.3,depthWrite:false})));tube.castShadow=false;
+        if(!ghost&&v.length>1){V=v;cum=[0];for(let i=1;i<v.length;i++)cum.push(cum[i-1]+v[i].distanceTo(v[i-1]));tot=cum[cum.length-1];const n=Math.max(2,Math.round(tot/3.2));for(let k=0;k<n;k++)beads.push(add(new THREE.Mesh(beadGeo,beadMat)))}}   // 管の中を入口から出口へ流れる光の粒
+      return()=>{if(ghost)return;const t=performance.now()/1000;tunChev.tex.offset.y=t*1.2%1;
+        if(out&&out.ar)out.ar.position.y=out.c[1]-(Math.sin(t*6)+1)*.14;
+        if(tot>0)beads.forEach((m,k)=>{const d=(t*4+k*tot/beads.length)%tot;let i=1;while(i<cum.length-1&&cum[i]<d)i++;const l=cum[i]-cum[i-1]||1,u=(d-cum[i-1])/l;m.position.lerpVectors(V[i-1],V[i],Math.min(1,Math.max(0,u)))})}},
+    fx:{tunIn(e){SFX.play('tunIn',{x:e.x});halo(e.x,e.y,'#9fd8ff',4.5,.3);sparks(e.x,e.y,'#9fd8ff',3,8)},tunOut(e){SFX.play('tunOut',{x:e.x});halo(e.x,e.y,'#9fd8ff',4.5,.3);sparks(e.x,e.y,'#ffffff',4,10)}},
     icon:c=>`<rect x="7" y="4" width="26" height="9" rx="4.5" fill="#1d2550" stroke="${c}" stroke-width="3"/><rect x="13" y="13" width="14" height="14" fill="#9fd8ff" opacity=".7"/><rect x="7" y="27" width="26" height="9" rx="4.5" fill="#1d2550" stroke="${c}" stroke-width="3"/><path d="M20 16 V25 M16 21 L20 25 L24 21" stroke="#1d2550" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
     cpu:{
       cand(C,x,y,Rn){// 入口はよく通る場所、出口は自分のゴールの方へ。途中の折れ目は自由(向きの制限はない)
@@ -181,17 +200,27 @@ const GIM={
     reset(p){p.st.load=0;p.st.t=0},
     rnd:R=>({a:60+Math.floor(R()*61)}),
     intent:c=>({a:c.ca%120}),
-    view({ol,p,add,mat,ghost}){ // 台座と砲身。玉が入ると砲身が膨らむ
-      const R=CAN_R/10;add(M(cylGeo(R,1.2),mat,ol));const piv=add(new THREE.Group());piv.position.z=1.6;
-      const barrel=localCap(0,0,R*10+13,0,6.5,ghost?mat:navy,ol);piv.add(barrel);const mz=M(new THREE.TorusGeometry(.55,.2,8,16),ghost?mat:white,ol);mz.rotation.y=Math.PI/2;mz.position.set(R+1.3,0,1.2);piv.add(mz);
+    view({ol,p,add,mat,ghost}){ // 台座(金の輪と鋲)と砲身(金の帯)。玉が入ると砲身が膨らんで赤く焼け、導火線が火花を出す。撃つと反動で下がる
+      const R=CAN_R/10;add(M(cylGeo(R,1.2),mat,ol));
+      if(!ghost){const rg=add(M(new THREE.TorusGeometry(R*.97,.16,8,32),gold,false));rg.position.z=1.25;for(let i=0;i<6;i++){const a=i*Math.PI/3+Math.PI/6,k=add(M(dotGeo,white,false));k.position.set(Math.cos(a)*R*.78,Math.sin(a)*R*.78,1.27)}}
+      const piv=add(new THREE.Group());piv.position.z=1.6;const rec=new THREE.Group();piv.add(rec);
+      const bm=ghost?mat:fresh('#1d2550'),barrel=localCap(0,0,R*10+13,0,6.5,bm,ol);rec.add(barrel);
+      if(!ghost)for(const u of[.42,.78]){const band=M(new THREE.TorusGeometry(.68,.13,8,20),gold,false);band.rotation.y=Math.PI/2;band.position.set((R+1.3)*u,0,1.2);rec.add(band)}
+      const mz=M(new THREE.TorusGeometry(.55,.2,8,16),ghost?mat:white,ol);mz.rotation.y=Math.PI/2;mz.position.set(R+1.3,0,1.2);rec.add(mz);
       const dome=add(M(new THREE.SphereGeometry(R*.55,18,12),ghost?mat:white,ol));dome.position.z=1.4;
-      return()=>{piv.rotation.z=-p.st.a*Math.PI/60;const k=p.st.load?1+.25*Math.sin(performance.now()/40):1;piv.scale.set(1,k,k)}},
+      let fuse=null;if(!ghost){fuse=add(pSpr(sparkTex,'#ffb020'));fuse.position.set(0,0,2.45);fuse.visible=false}
+      return()=>{piv.rotation.z=-p.st.a*Math.PI/60;const now=performance.now(),ld=p.st.load,k=ld?1+.25*Math.sin(now/40):1;piv.scale.set(1,k,k);
+        const f=p._f||0;rec.position.x=-f*.7;if(ghost)return;
+        const heat=ld?Math.min(1,.35+(1-p.st.t/CAN_HOLD)*.65):0;bm.emissive.setRGB(heat*.95+f*.5,heat*.3+f*.25,0);
+        fuse.visible=!!ld;if(ld){const s=1.1+Math.random()*.8;fuse.scale.set(s,s,1);fuse.material.rotation=now/50}}},
     aimView(obj,cd){ // 撃つ向きを矢印で見せる
       const cx=cd.x,cy=cd.y,d=R120[cd.st.a],e=[cx+d[0]*150,cy+d[1]*150],n=[-d[1],d[0]],h=18;
       const ar=new THREE.Group(),gp=obj.g.position;ar.position.set(-gp.x,-gp.y,0);   // 線は盤面の座標で描くので、ギミックの置き位置のぶんを打ち消す
       ar.add(thickLine([[cx+d[0]*34,cy+d[1]*34],e],0x1d2550,.9));
       ar.add(thickLine([[e[0]-d[0]*h+n[0]*h*.7,e[1]-d[1]*h+n[1]*h*.7],e,[e[0]-d[0]*h-n[0]*h*.7,e[1]-d[1]*h-n[1]*h*.7]],0x1d2550,.9));obj.g.add(ar)},
-    fx:{canIn:e=>SFX.play('canIn',{x:e.x}),canFire(e){const q=R120[e.a];boom(e.x+q[0]*34,e.y+q[1]*34);SFX.play('canFire',{x:e.x})}},
+    fx:{canIn(e){SFX.play('canIn',{x:e.x});halo(e.x,e.y,'#ffffff',4,.22)},
+      canFire(e){const q=R120[e.a],mx=e.x+q[0]*34,my=e.y+q[1]*34;boom(mx,my);puffs(mx,my,q[0],-q[1],juice?6:3);sparks(mx,my,'#ff9a2a',7,20);SFX.play('canFire',{x:e.x});
+        const c=world.pieces.find(z=>z.kind==='cannon'&&z.x===e.x&&z.y===e.y);if(c)c._f=1}},   // 砲口の煙と火花、撃った大砲は反動で下がる
     icon:(c,st)=>`<circle cx="15" cy="22" r="10" fill="${c}" ${st}/><rect x="15" y="17" width="20" height="10" rx="4" fill="#1d2550"/><circle cx="15" cy="22" r="4" fill="#fff" ${st}/>`,
     cpu:{cand:(C,x,y,Rn)=>({ex:{a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]}}),tweak(n,Rn){n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)))}}},
 
@@ -217,7 +246,7 @@ const GIM={
       b.got.push(p.id);if(w.balls.length>=SPLIT_MAX)return false;
       const c=addBall(w,b.x,b.y,b.vx+d[0]*SPLIT_V,b.vy+d[1]*SPLIT_V);c.val=b.val;c.got=b.got.slice();c.bg=b.bg.slice();c.rf=b.rf|0;c.tn=b.tn|0;c.bh=b.bh|0;
       b.vx-=d[0]*SPLIT_V;b.vy-=d[1]*SPLIT_V;w.ev.push({t:'split',x:p.x,y:p.y});return false},
-    view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と、緑の帯
+    view({ol,p,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と、緑の帯
       const e=[L(cx-d[0]*GATE_H,cy-d[1]*GATE_H),L(cx+d[0]*GATE_H,cy+d[1]*GATE_H)];
       for(const[px,py]of e){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
       const band=add(localCap(e[0][0]*10,-e[0][1]*10,e[1][0]*10,-e[1][1]*10,4,ghost?base:toon('#7ee0c3',{transparent:true,opacity:.6}),false));band.position.z=.3;
@@ -365,7 +394,7 @@ const GIM={
       const dd=Math.sqrt(d2);let ux=nx,uy=ny;if(dd>1e-9){ux=dx/dd;uy=dy/dd}b.x=c[0]+ux*R;b.y=c[1]+uy*R;
       const vu=b.vx*ux+b.vy*uy;if(vu<0){b.vx-=(1+RS.eBlock)*vu*ux;b.vy-=(1+RS.eBlock)*vu*uy}
       if(vn<-20)w.ev.push({t:'hit',pid:p.id,x:b.x,v:-vn});return false},
-    view({ol,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と柵、通れる向きの矢印
+    view({ol,p,add,mat,ghost,base,L,d,cx,cy}){ // 2本の柱と柵、通れる向きの矢印
       const e=[L(cx-d[0]*OW_H,cy-d[1]*OW_H),L(cx+d[0]*OW_H,cy+d[1]*OW_H)];
       for(const[px,py]of e){const c=add(M(cylGeo(.38,DEP+.6),mat,ol));c.position.set(px,py,0)}
       const bar=add(localCap(e[0][0]*10,-e[0][1]*10,e[1][0]*10,-e[1][1]*10,3,mat,ol));bar.position.z=.6;
