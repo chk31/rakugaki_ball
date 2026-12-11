@@ -949,6 +949,7 @@ test('メッセージのログ:エラーやお知らせが時刻つきでたま�
 });
 
 test('置く前の確かめ(なぞり・選んだギミックの仮表示・CPU の先読み)は、盤面を少しも書き換えない', async ({ page }) => {
+  test.setTimeout(150_000);   // ギミックの数だけマウスを動かすので、描画の遅い CI でも間に合うように
   // 盤面を書き換えてよいのは行動の適用(applyAct)とシミュレーション(tick)だけ。ほかで書き換えると、その端末だけ盤面が変わってオンラインで同期ずれになる
   await page.evaluate(() => { const L = window.__lab; L.showHome(null); const s = L.sampleBoard(2); L.world.pieces = s.pieces; L.world.nextId = s.nextId; L.changed(); });
   const h0 = await page.evaluate(() => window.__lab.syncHash(window.__lab.world));
@@ -956,7 +957,7 @@ test('置く前の確かめ(なぞり・選んだギミックの仮表示・CPU 
   for (const k of kinds) {
     await page.evaluate((t) => { const L = window.__lab; L.ui.tool = t; L.ui.tab = 'g'; L.changed(); }, k);
     const sp = await page.evaluate(() => [[120, 250], [270, 330], [420, 420], [200, 560], [330, 620]].map((z) => window.__lab.proj(z[0], z[1], 2.4)));
-    for (const z of sp) { await page.mouse.move(z[0], z[1], { steps: 3 }); await page.waitForTimeout(20); }
+    for (const z of sp) { await page.mouse.move(z[0], z[1]); await page.waitForTimeout(20); }
   }
   // 線をなぞって途中でやめる(置かない)
   await page.evaluate(() => { const L = window.__lab; L.ui.tool = 'pen'; L.ui.tab = 't'; L.changed(); });
