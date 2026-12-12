@@ -395,7 +395,7 @@ test.describe(() => {
 
 test('再生の長さは描画の回数(モニターの Hz・処理の重さ)によらず、経過時間で決まる', async ({ page }) => {
   const run = (busy) => page.evaluate(async (busy) => {
-    const L = window.__lab; L.showHome(null); L.setFF(false); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;
+    const L = window.__lab; L.showHome(null); L.setFF(false); L.world = L.newWorld(2); L.changed(); L.ui.speed = 1; L.ui.mode = 'pick'; L.ui.pos = 2; L.ui.dir = 1;   // 同じ1球を比べるので、前のレールの盤面(首振りは撃つたびに向きが変わる)
     // 重い端末のまね:毎フレーム busy ミリ秒ふさいで、描画の回数を落とす
     let on = true, frames = 0;
     const hog = () => { if (!on) return; frames++; const t = performance.now(); while (performance.now() - t < busy); requestAnimationFrame(hog); };
@@ -1038,4 +1038,29 @@ test('中央のステージギミック:盤面の真ん中に持ち主なし・�
   expect(r.code).toEqual(['bumper', -1, 1]);
   expect(r.rnd).toBe(1);
   expect(r.none).toBe(0);
+});
+
+test('首振りの発射口と釘:同じ盤面なら同じ結果(基準値と一致)。盤面コードに残り、試合では初めから使う', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab;
+    const once = () => {
+      const w = L.sampleBoard(4); w.lnc = 1;
+      let t = 0, k = 0; const n = 24;
+      while ((k < n || L.inPlay(w)) && t < 40000) { if (k < n && t >= k * 18) { L.fireL(w, k % 4); k++; } L.tick(w); t++; w.ev.length = 0; w.done.length = 0; }
+      return { hash: L.hashOf(w), tally: w.tally.slice(0, 4), t };
+    };
+    const a = once(), b = once();
+    const w = L.newWorld(3); w.lnc = 1; const back = L.decode(L.encode(w, [0, 1])).w;
+    const angles = [0, 40, 75, 120].map((tk) => { const v = L.newWorld(2); v.tick = tk; return L.lncA(v, 0); });
+    L.ui.rule.lnc = 1; L.startMatch(2); const m1 = !!L.world.lnc;
+    L.ui.rule.lnc = 0; L.startMatch(2); const m0 = !!L.world.lnc; L.ui.rule.lnc = 1;
+    return { a, same: JSON.stringify(a) === JSON.stringify(b), code: !!back.lnc, hdiff: L.hashOf(w) !== L.hashOf(L.newWorld(3)), angles, m1, m0 };
+  });
+  expect(r.same).toBe(true);
+  expect(r.a.hash).toBe(golden.lnc);
+  expect(r.code).toBe(true);
+  expect(r.hdiff).toBe(true);
+  for (const a of r.angles) { expect(a).toBeGreaterThanOrEqual(15); expect(a).toBeLessThanOrEqual(45); }   // 真下(30)から ±15(±45°)
+  expect(r.m1).toBe(true);
+  expect(r.m0).toBe(false);
 });

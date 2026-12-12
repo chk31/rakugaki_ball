@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.20.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.21.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -99,13 +99,27 @@ function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:new
    (浅い写しだと、状態の中の配列を書き換えるギミックを足したとき、先読みが本物の盤面を書き換えて端末ごとにずれる) */
 const dcopy=v=>Array.isArray(v)?v.map(dcopy):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).map(k=>[k,dcopy(v[k])])):v;
 const copyPiece=dcopy;
-function cloneWorld(w){return{gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
+function cloneWorld(w){return{lnc:w.lnc,gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
 function addBall(w,x,y,vx,vy){const b={id:w.nextId++,x,y,vx,vy,age:0,boom:0,hs:0,hx:new Float64Array(241),hy:new Float64Array(241),pt:[],ct:[],got:[],bg:[],val:1,held:0,proj:0,tun:null,tn:0,nc:0,brk:0,dead:null};w.balls.push(b);return b}
+/* 首振りの発射口と釘(w.lnc のとき。試合の初期):盤面の上に人数分の発射口が並び、それぞれ下向き ±LNC_A(R120 の番号。3°刻み)のあいだを
+   一定の速さで首を振る(角度は盤面のティック数と発射口ごとのずれから決まる。三角関数は使わない)。玉は発射口の向きに LNC_V で撃ち出され、
+   すぐ下の釘(PEGS)に当たって散らばる。w.lnc がない盤面は前のまま(レールの好きな位置から落とす) */
+const LNC_A=15,LNC_P=150,LNC_V=320,LNC_Y=RAILY;
+const lncX=(N,i)=>Math.round(W*(2*i+1)/(2*N));
+function lncA(w,i){const off=Math.floor(rng(w.seed,23,i,0)*LNC_P),m=((w.tick|0)+off)%LNC_P,tri=m<LNC_P/2?m:LNC_P-m;return 30+Math.floor(tri*2*LNC_A/(LNC_P/2))-LNC_A}   // 30=真下。-A〜+A を往復
+function lncVec(w,i){const d=dirOf(lncA(w,i));return[lncX(w.N,i)+Math.round(d[0]*12),LNC_Y+Math.round(d[1]*12),d[0]*LNC_V,d[1]*LNC_V]}   // 発射口 i から出る玉の位置と速さ
+function fireL(w,i){const v=lncVec(w,i),b=addBall(w,v[0],v[1],v[2],v[3]);w.shot=b.id;return b}
+// 釘:3段、横40pxおき(段ごとに20pxずらす)。壁や線との間に玉(直径18)が挟まらない位置だけ
+const PEGS=(()=>{const a=[];[56,76,96].forEach((y,r)=>{for(let x=r%2?40:60;x<=W-40;x+=40)a.push(C(x,y,3,{peg:1}))});return a})();
+// 試合の落下の予定:i 球目を t=i*gap に。首振りの発射口なら発射口 l を順に回す(始めの発射口は種から)。レールなら位置 s と向き d を種から
+function dropQ(seed,ph,n,gap,N,lnc){const q=[],off=Math.floor(rng(seed,ph,0,3)*N);for(let i=0;i<n;i++)q.push(lnc?{t:i*gap,l:(i+off)%N}:{t:i*gap,s:Math.min(32,Math.floor(rng(seed,ph,i,1)*33)),d:rng(seed,ph,i,2)<.5?-1:1});return q}
+const fireQ=(w,z)=>z.l!=null?fireL(w,z.l):fire(w,z.s,z.d);
+const fireAny=(w,st,dr)=>w.lnc?fireL(w,st%w.N):fire(w,st,dr);   // CPU の試し打ち:首振りなら段の番号を発射口に読みかえる
 function fire(w,step,dir){const b=addBall(w,30+15*step,RAILY,dir*RS.inherit,RS.drop);w.shot=b.id;return b}
 function inPlay(w){if(w.balls.length)return true;for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.busy&&g.busy(p))return true}return false}   // 動いているギミック(掘っているドリル)があれば、玉がなくても盤面の時間を進める
-function shapesNow(w){if(!w.cs)w.cs=lineShapes(w.pieces);const out=w.cs.slice();for(const p of w.pieces)if(!isLine(p))out.push(...gimShapes(p));return out.concat(dividerShapes(w.N))}
+function shapesNow(w){if(!w.cs)w.cs=lineShapes(w.pieces);const out=w.cs.slice();for(const p of w.pieces)if(!isLine(p))out.push(...gimShapes(p));if(w.lnc)out.push(...PEGS);return out.concat(dividerShapes(w.N))}
 const ckey=s=>s.pid*4096+(s.ci!=null?s.ci:4095);
 // 向きのブレ:速度 (vx,vy) に垂直な成分を (2u-1)×J だけ足して、元の速さに戻す(三角関数を使わない。u は rng から)
 function jit(b,u,J){if(!(J>0))return;const L=Math.sqrt(b.vx*b.vx+b.vy*b.vy);if(L<1e-9)return;const e=(u*2-1)*J,x=b.vx-b.vy*e,y=b.vy+b.vx*e,L2=Math.sqrt(x*x+y*y);b.vx=x*L/L2;b.vy=y*L/L2}
@@ -184,10 +198,13 @@ function substep(w,shapes){
 // 倍率(val)と、通ったゲートの記録(got)はそのまま持ち越す。バンパーの記録(bg)は消すので、打ち直した玉はバンパーでもう一度点が入る
 const RF_MAX=30;
 function refire(w,b){
+  if(w.lnc){const n=b.rf|0,i=Math.floor(rng(w.seed,b.id,n,61)*w.N),v=lncVec(w,i);   // 首振りの発射口のどれかから、いまの向きで打ち直す
+    w.ev.push({t:'refire',x:b.x,y:GOALY,nx:v[0],ny:v[1],bid:b.id});resetBall(b,v[0],v[1],v[2],v[3],n);return}
   const n=b.rf|0,s=Math.min(32,Math.floor(rng(w.seed,b.id,n,61)*33)),d=rng(w.seed,b.id,n,62)<.5?-1:1,nx=30+15*s;
   w.ev.push({t:'refire',x:b.x,y:GOALY,nx,ny:RAILY,bid:b.id});
-  b.x=nx;b.y=RAILY;b.vx=d*RS.inherit;b.vy=RS.drop;b.boom=0;b.age=0;b.hs=0;b.hx[0]=b.x;b.hy[0]=b.y;b.pt=[];b.ct=[];b.nc=0;b.brk=0;b.tn=0;b.proj=0;b.rf=n+1;b.bg=[];b.az=0;   // α を通った記録はやり直しで消える
+  resetBall(b,nx,RAILY,d*RS.inherit,RS.drop,n);
 }
+function resetBall(b,x,y,vx,vy,n){b.x=x;b.y=y;b.vx=vx;b.vy=vy;b.boom=0;b.age=0;b.hs=0;b.hx[0]=b.x;b.hy[0]=b.y;b.pt=[];b.ct=[];b.nc=0;b.brk=0;b.tn=0;b.proj=0;b.rf=n+1;b.bg=[];b.az=0}   // α を通った記録はやり直しで消える
 function explode(w,b){
   const R=RS.boomR,boomDmg=d=>Math.floor(RS.dmgMax-(RS.dmgMax-RS.dmgMin)*d/R);let broke=false;
   for(const p of w.pieces){
@@ -264,12 +281,12 @@ function reach(w,cand){
 
 /* ---------------- hash & codes ---------------- */
 const rsList=()=>PARAMS.map(p=>RS[p[0]]);
-function hashOf(w){const s=JSON.stringify([w.N,w.shift,w.seed,rsList(),w.tally,w.pieces.map(p=>isLine(p)?[p.id,'line',p.owner,p.pts,p.hp]:[p.id,p.kind,p.a,p.x,p.y,p.owner,p.hp,Object.keys(p.st).sort().map(k=>p.st[k])].concat(p.fix?['fix']:[]))].concat(w.go?[w.go]:[]));let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')}
+function hashOf(w){const s=JSON.stringify([w.N,w.shift,w.seed,rsList(),w.tally,w.pieces.map(p=>isLine(p)?[p.id,'line',p.owner,p.pts,p.hp]:[p.id,p.kind,p.a,p.x,p.y,p.owner,p.hp,Object.keys(p.st).sort().map(k=>p.st[k])].concat(p.fix?['fix']:[]))].concat(w.go?[w.go]:[]).concat(w.lnc?['lnc']:[]));let h=0x811c9dc5;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0}return h.toString(16).padStart(8,'0')}
 /* 盤面コード:R1. + Base64URL(JSON)。線は ['line',持ち主,点の列,耐久の列]、ギミックは [種類,向き,x,y,持ち主,耐久,状態] */
-function encode(w,aim){const o={v:1,N:w.N,sh:w.shift,sd:w.seed,rs:Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),t:w.tally,p:w.pieces.map(p=>isLine(p)?['line',p.owner,p.pts,p.hp]:[p.kind,p.a,p.x,p.y,p.owner,p.hp,p.st].concat(p.fix?[1]:[])),a:aim};if(w.go)o.go=w.go;const b=new TextEncoder().encode(JSON.stringify(o));let s='';b.forEach(c=>s+=String.fromCharCode(c));return'R1.'+btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function encode(w,aim){const o={v:1,N:w.N,sh:w.shift,sd:w.seed,rs:Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),t:w.tally,p:w.pieces.map(p=>isLine(p)?['line',p.owner,p.pts,p.hp]:[p.kind,p.a,p.x,p.y,p.owner,p.hp,p.st].concat(p.fix?[1]:[])),a:aim};if(w.go)o.go=w.go;if(w.lnc)o.ln=1;const b=new TextEncoder().encode(JSON.stringify(o));let s='';b.forEach(c=>s+=String.fromCharCode(c));return'R1.'+btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function decode(str){str=str.trim();if(!str.startsWith('R1.'))throw new Error('R1. で始まるコードではありません');let s=str.slice(3).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const bin=atob(s),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);const o=JSON.parse(new TextDecoder().decode(u));
   if(!(o.N>=2&&o.N<=NMAX&&o.N%1===0)||!Array.isArray(o.p))throw new Error('盤面の形式が正しくありません');
-  const w=newWorld(o.N);w.shift=(o.sh|0)%o.N;w.seed=o.sd|0;{const g=validPerm(o.go,o.N);if(g)w.go=g}if(Array.isArray(o.t))w.tally=w.tally.map((_,i)=>o.t[i]|0);
+  const w=newWorld(o.N);w.shift=(o.sh|0)%o.N;w.seed=o.sd|0;{const g=validPerm(o.go,o.N);if(g)w.go=g}if(o.ln===1)w.lnc=1;if(Array.isArray(o.t))w.tally=w.tally.map((_,i)=>o.t[i]|0);
   let rs=null;if(o.rs&&typeof o.rs==='object'){rs={};for(const[k,,,mn,mx]of PARAMS){const v=+o.rs[k];if(isFinite(v))rs[k]=Math.max(mn,Math.min(mx,v))}}
   for(const q of o.p){if(!Array.isArray(q))continue;const ow=k=>Math.max(0,Math.min(o.N-1,k|0));
     if(q[0]==='line'){const pts=q[2];if(!Array.isArray(pts)||pts.length<2||pts.length>STROKE_MAX)continue;const p=makeLine(w,pts.map(z=>Array.isArray(z)?z:[0,0]),ow(q[1]));
@@ -424,11 +441,24 @@ function rebuildBoard(){
   const bg=new THREE.ExtrudeGeometry(trapShape(trapPts(5),new THREE.Shape()),{depth:1.2,bevelEnabled:false});bg.translate(0,0,-1.6);frameG.add(new THREE.Mesh(bg,toon('#d9541f')));
   drawFace();buildDividers();
 }
-{const rail=M(new THREE.CylinderGeometry(.35,.35,54,12),toon('#3b6cff'));rail.rotation.z=Math.PI/2;rail.position.set(0,Y(RAILY)+1.6,2.8);boardG.add(rail);}
+const railM=M(new THREE.CylinderGeometry(.35,.35,54,12),toon('#3b6cff'));railM.rotation.z=Math.PI/2;railM.position.set(0,Y(RAILY)+1.6,2.8);boardG.add(railM);
 let divG=new THREE.Group();boardG.add(divG);
 function buildDividers(){boardG.remove(divG);divG=new THREE.Group();const e=SG()>0?1:0;for(let i=1-e;i<world.N+e;i++){const m=M(new THREE.BoxGeometry(.4,7.4,2.8),white);m.position.set(X(goalX(world.N,i)),Y((DIVY+H)/2),1.4);divG.add(m)}boardG.add(divG)}
 const launcher=new THREE.Group();{const body=M(new THREE.CylinderGeometry(1.1,1.4,1.4,20),toon('#ffd23f'));body.rotation.x=Math.PI/2;body.position.z=2.8;launcher.add(body);const nose=M(new THREE.ConeGeometry(.7,1.8,16),toon('#ff5f9e'));nose.position.set(0,-1.5,2.8);nose.rotation.z=Math.PI;launcher.add(nose);const ar=M(new THREE.ConeGeometry(.55,1.2,3),toon('#3b6cff'));ar.position.set(1.9,0,2.8);ar.rotation.z=-Math.PI/2;launcher.add(ar);launcher.userData.ar=ar}
 scene.add(launcher);
+/* 首振りの発射口と釘の見た目(w.lnc のとき)。砲身の向きは落下中は盤面のティック数から(本当に撃つ向きと同じ)、それ以外は時計で飾りに振る */
+let lncG=new THREE.Group(),lncKey='';const lncKick=[];scene.add(lncG);
+const pegGeo=new THREE.CylinderGeometry(.3,.3,1.6,10),pegMat=toon('#e9ecf7'),pegHead=new THREE.SphereGeometry(.42,12,8);
+function buildLnc(){const key=world.lnc?'1|'+world.N:'';if(key===lncKey)return;lncKey=key;scene.remove(lncG);lncG=new THREE.Group();scene.add(lncG);railM.visible=!world.lnc;if(!world.lnc)return;
+  for(const p of PEGS){const g=M(pegGeo,pegMat);g.rotation.x=Math.PI/2;g.position.set(X(p.x),Y(p.y),.8);lncG.add(g);const h=M(pegHead,toon('#ffd23f'));h.position.set(X(p.x),Y(p.y),1.7);lncG.add(h)}
+  const bar=M(new THREE.BoxGeometry(54,.9,.9),toon('#3b6cff'));bar.position.set(0,Y(LNC_Y)+1.9,2.6);lncG.add(bar);
+  lncG.userData.guns=[];for(let i=0;i<world.N;i++){const g=new THREE.Group();g.position.set(X(lncX(world.N,i)),Y(LNC_Y),2.8);
+    const body=M(new THREE.SphereGeometry(1.15,20,14),toon('#ffd23f'));g.add(body);const piv=new THREE.Group();g.add(piv);
+    const brl=M(new THREE.CylinderGeometry(.55,.72,1.9,16),toon('#ff5f9e'));brl.position.y=-1.15;piv.add(brl);const rim=M(new THREE.TorusGeometry(.6,.16,8,18),white);rim.rotation.x=Math.PI/2;rim.position.y=-2.05;piv.add(rim);
+    lncG.add(g);lncG.userData.guns.push({piv,brl,kick:0})}}
+function lncAF(w,i,tf){const off=Math.floor(rng(w.seed,23,i,0)*LNC_P),m=((tf+off)%LNC_P+LNC_P)%LNC_P,tri=m<LNC_P/2?m:LNC_P-m;return 30+tri*2*LNC_A/(LNC_P/2)-LNC_A}   // 描画用:なめらかな角度
+function runLnc(dt){buildLnc();if(!world.lnc)return;const tf=live?(world.tick|0)+Math.min(1,live.acc||0):performance.now()/1000*60;
+  lncG.userData.guns.forEach((g,i)=>{const a=lncAF(world,i,tf);g.piv.rotation.z=-a*Math.PI/60+Math.PI/2;if(lncKick[i]){lncKick[i]=0;g.kick=1}g.kick=Math.max(0,g.kick-dt*6);g.brl.position.y=-1.15+g.kick*.5;g.brl.scale.set(1+g.kick*.25,1-g.kick*.2,1+g.kick*.25)})}
 
 const pieceObjs=new Map(),ballObjs=new Map();
 const guideG=new THREE.Group();scene.add(guideG);const ghostG=new THREE.Group();scene.add(ghostG);
@@ -639,7 +669,7 @@ const paths=new Map([[b.id,[[b.x,b.y]]]]);let n=0,first=null;
 }
 let guideKey='';
 function showGuide(){
-  if(ui.guide==='none'||live){if(guideKey){guideG.clear();guideKey=''}return}
+  if(ui.guide==='none'||live||world.lnc){if(guideKey){guideG.clear();guideKey=''}return}   // 首振りの発射口では予測線を出さない(撃つ向きが時間で変わる)
   const[st,dr]=curAim(),key=ui.ver+'|'+st+'|'+dr+'|'+ui.guide;if(key===guideKey)return;guideKey=key;guideG.clear();
   const g=guideFor(st,dr);
   if(ui.guide==='first'){guideG.add(thickLine(g.paths.get(g.bid),0x1d2550,1));if(g.first){const v=Math.sqrt(g.first.vx**2+g.first.vy**2)||1;guideG.add(thickLine([[g.first.x,g.first.y],[g.first.x+g.first.vx/v*40,g.first.y+g.first.vy/v*40]],0xff5f9e,1))}return}
@@ -650,24 +680,26 @@ const resText=r=>!r?'':r[0]==='g'?PN[+r.slice(1)]+'のゴール':r==='stuck'?'�
 
 /* shooting: balls can be fired while others are still falling */
 function ensureLive(){if(!live){live={shots:new Map(),before:ui.restore?snap():null,q:[],t:0};guideG.clear();guideKey='';world.done.length=0}}
-function fireNow(st,dr){const b=fire(world,st,dr);SFX.play('shoot',{x:b.x});live.shots.set(b.id,{path:[[b.x,b.y]],step:st,dir:dr});return b}
+function fireNow(st,dr,l){const b=l!=null?fireL(world,l):fire(world,st,dr);SFX.play('shoot',{x:b.x});live.shots.set(b.id,{path:[[b.x,b.y]],step:st,dir:dr,l});if(l!=null)lncKick[l]=1;return b}
 const liveBusy=()=>inPlay(world)||(live&&live.q.length>0);
-function liveTick(){live.t++;while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d)}tick(world);trackShots();if(match&&match.net&&match.dropping&&live.t%30===0)(match.tr||(match.tr=[])).push(ballSum(world))}   // オンラインは0.5秒ごとの玉の様子を覚える(同期ずれの調べ用)
+function liveTick(){live.t++;while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d,z.l)}tick(world);trackShots();if(match&&match.net&&match.dropping&&live.t%30===0)(match.tr||(match.tr=[])).push(ballSum(world))}   // オンラインは0.5秒ごとの玉の様子を覚える(同期ずれの調べ用)
 function runInstant(){let n=0;while(liveBusy()&&n<40000){liveTick();n++;world.ev=world.ev.filter(e=>e.t==='boom'||e.t==='break'||e.t==='goal'||e.t==='blast')}consumeEvents(true);settleDone();endAll()}
 function shoot(){
   if(ui.bulkRunning)return;
   if(match){matchDrop();return}
   if(ui.rdOn)return dropRandom();
-  const[st,dr]=curAim();ensureLive();fireNow(st,dr);
+  const[st,dr]=curAim();ensureLive();
+  if(world.lnc){const l=ui.lncI=((ui.lncI|0)+1)%world.N;fireNow(0,0,l);if(ui.speed===0)runInstant();else setStatus(`発射! 発射口${l+1}(落下中 ${world.balls.length}球)`);refreshUI();return}   // 首振りの発射口:順に1つずつ
+  fireNow(st,dr);
   if(ui.speed===0)runInstant();
   else setStatus(`発射! ${st+1}段目・${dr>0?'右':'左'}向き(落下中 ${world.balls.length}球)`);
   refreshUI();
 }
 function dropRandom(){
   if(ui.bulkRunning)return;ensureLive();const n=ui.rdN,g=ui.rdGap;
-  for(let i=0;i<n;i++)live.q.push({t:live.t+i*g,s:Math.floor(Math.random()*33),d:Math.random()<.5?-1:1});
+  for(let i=0;i<n;i++)live.q.push(world.lnc?{t:live.t+i*g,l:Math.floor(Math.random()*world.N)}:{t:live.t+i*g,s:Math.floor(Math.random()*33),d:Math.random()<.5?-1:1});
   live.q.sort((a,b)=>a.t-b.t);
-  if(g===0){while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d)}}
+  if(g===0){while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d,z.l)}}
   if(ui.speed===0)runInstant();else setStatus(`ランダムな位置から${n}球を落とします`);
   refreshUI();
 }
@@ -677,7 +709,7 @@ function trackShots(){for(const b of world.balls){const s=live.shots.get(b.id);i
 function settleDone(){
   for(const d of world.done){const s=live&&live.shots.get(d.id);if(!s)continue;const col=d.res[0]==='g'?PC[+d.res.slice(1)]:'#8a91b8';
     ui.ghosts.push({pts:s.path,col});if(ui.ghosts.length>5)ui.ghosts.shift();live.shots.delete(d.id);
-    setStatus(`${s.step+1}段目・${s.dir>0?'右':'左'}向き → `+(d.res[0]==='g'?PN[+d.res.slice(1)]+'のゴール!':resText(d.res)))}
+    setStatus((s.l!=null?`発射口${s.l+1} → `:`${s.step+1}段目・${s.dir>0?'右':'左'}向き → `)+(d.res[0]==='g'?PN[+d.res.slice(1)]+'のゴール!':resText(d.res)))}
   world.done.length=0;drawGhosts();
 }
 function endAll(){
@@ -759,8 +791,8 @@ const TURN_SEC=30;
 // 中央のステージギミックに選べる種類(持ち主がなくても意味のあるもの)
 const MID_KINDS=['bumper','gate','cannon','fan','split','magnet','lowg','antig','oni','oneway','rock','seed'];
 const midName=v=>v===''?'なし':v==='rnd'?'ランダム':GIM[v]?GIM[v].name:'なし';
-const RULE0={tsec:30,gplus:10,coins:COIN_N,ink:300,tunInk:250,gateM:3,kinds:GIM_PLAY.slice(),flow:'',mid:''},RULE_KEY='rakugaki-rule';
-const RULE_OPT={tsec:[0,15,20,30,45,60,90],gplus:[0,5,10,15,20,30],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,250,300,400,600],gateM:[2,3,4,5],mid:['','rnd',...MID_KINDS]};
+const RULE0={tsec:30,gplus:10,coins:COIN_N,ink:300,tunInk:250,gateM:3,kinds:GIM_PLAY.slice(),flow:'',mid:'',lnc:1},RULE_KEY='rakugaki-rule';
+const RULE_OPT={tsec:[0,15,20,30,45,60,90],gplus:[0,5,10,15,20,30],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,250,300,400,600],gateM:[2,3,4,5],mid:['','rnd',...MID_KINDS],lnc:[1,0]};
 function loadRule(){let r={};try{r=JSON.parse(localStorage.getItem(RULE_KEY)||'{}')||{}}catch(e){}const o={...RULE0,kinds:RULE0.kinds.slice()};
   for(const k in RULE_OPT)if(RULE_OPT[k].includes(r[k]))o[k]=r[k];if(Array.isArray(r.kinds)){const ks=GIM_PLAY.filter(x=>r.kinds.includes(x));if(ks.length)o.kinds=ks}if(typeof r.flow==='string'&&r.flow.length<=60)o.flow=r.flow;return o}
 const saveRule=()=>{try{localStorage.setItem(RULE_KEY,JSON.stringify(ui.rule))}catch(e){}};
@@ -769,7 +801,7 @@ ui.rule=loadRule();
 let rsSave=null;const restoreRS=()=>{if(rsSave){Object.assign(RS,rsSave);rsSave=null}};
 // 詳細ルールの中身。net=オンラインのロビー(持ち時間の「なし」は出さない)
 function ruleHTML(net){const r=ui.rule,sel=(k,lab,fmt)=>`<label class="rrow"><span>${lab}</span><select data-r="${k}">${RULE_OPT[k].filter(v=>!(net&&k==='tsec'&&!v)).map(v=>`<option value="${v}"${v===(net&&k==='tsec'&&!r.tsec?TURN_SEC:r[k])?' selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
-  return sel('tsec','持ち時間(線)',v=>v?v+'秒':'なし')+sel('gplus','ギミックは線より',v=>'+'+v+'秒')+sel('coins','コインの数(ステージ)',v=>v+'枚')+sel('ink','線のインク(1回)',v=>v+'px')+sel('tunInk','トンネルの長さ',v=>v+'px')+sel('gateM','×3ゲートの倍率',v=>'×'+v)+sel('mid','中央のギミック(ステージ)',midName)
+  return sel('tsec','持ち時間(線)',v=>v?v+'秒':'なし')+sel('gplus','ギミックは線より',v=>'+'+v+'秒')+sel('coins','コインの数(ステージ)',v=>v+'枚')+sel('ink','線のインク(1回)',v=>v+'px')+sel('tunInk','トンネルの長さ',v=>v+'px')+sel('gateM','×3ゲートの倍率',v=>'×'+v)+sel('lnc','発射',v=>v?'首振りの発射口と釘':'動くレール(前)')+sel('mid','中央のギミック(ステージ)',midName)
     +`<label class="rrow"><span>試合の流れ</span><input data-r="flow" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="${flowStr(FLOW0)}" value="${esc(r.flow)}"></label><p class="rnote" data-fl>${flowNote(r.flow)}</p>`
     +`<div class="rrow"><span>使えるギミック</span></div><div class="rkinds">${GIM_PLAY.map(k=>`<button data-k="${k}" class="${r.kinds.includes(k)?'on':''}">${esc(GIM[k].name)}</button>`).join('')}<button class="q" data-set="all">全部</button><button class="q" data-set="basic">基本セット</button><button class="q" data-set="reset">初期に戻す</button></div>`}
 // 試合の流れの欄の下の説明(読んだ結果か、書き方の案内)
@@ -786,7 +818,7 @@ for(const id of['hRule','lRule']){const el=$(id);
 // 試合のルールの要約(メニューの「試合」タブ)
 function ruleText(cfg){const rs=cfg.rs||{},ks=Array.isArray(cfg.kinds)?GIM_PLAY.filter(x=>cfg.kinds.includes(x)):cfg.basic?GIM_BASIC:GIM_PLAY,t=cfg.tsec!=null?cfg.tsec|0:cfg.net||cfg.timer?TURN_SEC:0;
   const f=parseFlow(cfg.flow);
-  return`流れ ${f?flowWords(f):'標準'}・持ち時間 ${t?`線${t}秒・ギミック${t+(cfg.gplus??RULE0.gplus)}秒`:'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・中央 ${midName(cfg.mid||'')}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
+  return`流れ ${f?flowWords(f):'標準'}・持ち時間 ${t?`線${t}秒・ギミック${t+(cfg.gplus??RULE0.gplus)}秒`:'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・発射 ${cfg.lnc===0?'動くレール':'首振りと釘'}・中央 ${midName(cfg.mid||'')}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
 /* 同時配置(ギミックの段階):全員がこっそり置き場所を決め、そろったら一斉に公開。被った人どうしは置けない。
    オンラインは全員が同時に、1台のときは順番に(ほかの人には見せない)。match.plans[席]=置く内容(パスは null、未提出は undefined) */
 const simPh=()=>inMatch()&&!!FLOW[match.ph].sim&&match.simG;
@@ -808,7 +840,7 @@ function placeMid(w,seed,mid){let k=mid==='rnd'?MID_KINDS[Math.floor(rng(seed,19
   const p=makePiece(w,k,Math.floor(rng(seed,19,1,0)*120),W/2,Math.round((GY0+GYB)/2),-1);p.owner=-1;p.fix=1;return addPiece(w,p)}
 function startMatch(N,cfg){
   if(live)return;
-  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice()};
+  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice()};
   if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)
   setFlow(parseFlow(cfg.flow));   // 試合の流れ(指定がなければ標準)
   world=newWorld(cfg.N);world.seed=cfg.wseed;world.gb=cfg.gb!=null?!!cfg.gb:goalBlock;   /* ゴールを塞ぐ配置の禁止(オンラインはホストの設定)は盤面に持たせる */if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
@@ -823,6 +855,7 @@ function startMatch(N,cfg){
   {const po=validOrd(cfg.po,cfg.N);match.ord0=po&&(cfg.net?po.map(id=>seat[id]):po)}
   // ゴールの並びは置く順と同じ(左から1番目に置く人、2番目に置く人…)。席の順のままなら持たない(盤面のハッシュを変えない)
   {const g=phaseOrder(0);if(g.some((v,i)=>v!==i))world.go=g}
+  if(cfg.lnc!==0)world.lnc=1;   // 発射:首振りの発射口と釘(0 なら前の動くレール)
   placeMid(world,cfg.seed,cfg.mid);   // 中央のステージギミック(コインより先に置く。コインはそこを避ける)
   placeCoins(world,cfg.seed,Math.max(0,Math.min(8,cfg.coins|0)));   // オンラインの指定はネットの番号の並びなので席に直す
   $('mRule').textContent=ruleText(cfg);
@@ -949,7 +982,7 @@ function goalMid(w,seat){const s=gSlot(w,seat);return goalX(w.N,s)+goalW(w.N)/2}
    E があれば玉の通り道を数える(heat:全部の玉、oh:ほかの人のゴールに入った玉の通り道=相手の道) */
 function* cpuRun(w,shots,E){
   const t0=w.tally.slice();let t=0,k=0;
-  while((k<shots.length||inPlay(w))&&t<6000){while(k<shots.length&&k*18<=t){fire(w,shots[k][0],shots[k][1]);k++}tick(w);t++;
+  while((k<shots.length||inPlay(w))&&t<6000){while(k<shots.length&&k*18<=t){fireAny(w,shots[k][0],shots[k][1]);k++}tick(w);t++;
     if(E){for(const d of w.done){const pa=E.path.get(d.id);if(!pa)continue;E.path.delete(d.id);if(d.res[0]==='g'&&+d.res.slice(1)!==E.seat)for(const q of pa)E.oh.set(q,(E.oh.get(q)||0)+1)}
       if(!(t&3))for(const b of w.balls){if(b.y<GY0||b.y>GYB)continue;const q=heatKey(b.x,b.y);E.heat.set(q,(E.heat.get(q)||0)+1);let pa=E.path.get(b.id);if(!pa)E.path.set(b.id,pa=[]);if(pa[pa.length-1]!==q)pa.push(q)}}
     w.ev.length=0;w.done.length=0;if(!(t%120))yield}
@@ -1143,13 +1176,14 @@ function cpuDuel0(seed,lvs,opt){
   opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);if(opt.basic)w.kinds=GIM_BASIC;placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||(parseFlow(opt.flow)?[]:[15,30]),tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
   const ord0=Array.isArray(opt.ord)&&opt.ord.length===N?opt.ord.slice():[...Array(N).keys()].map(i=>(b+i)%N),ordOf=ph=>ph>DROP1?ord0.slice().reverse():ord0.slice();
   if(ord0.some((v,i)=>v!==i))w.go=ord0.slice();   // ゴールの並びは置く順と同じ
+  if(opt.lnc!==false)w.lnc=1;   // 発射は首振りの発射口と釘(opt.lnc:false で前のレール)
   const ballsOf=(k,i)=>balls[k]||FLOW[i].n,pre={};
   const prep=ph=>{if(!usePre)return;const P=cpuPrePh(ph);if(P<0)return;const ord=ordOf(P),n=ord.length*FLOW[P].rounds,nd=nextDrop(P,ballsOf);
     for(let t=0;t<n;t++){const s=ord[t%ord.length],key=P+':'+t;if(pre[key])continue;pre[key]={g:cpuGen(cloneWorld(w),s,lvs[s],tys[s]|0,FLOW[P].what,[seed,P,t],nd,null),res:undefined}}};
   const think=(ph,t,s,sim,rd)=>{const o={ty:tys[s]|0,nd:nextDrop(ph,ballsOf),pre:pre[ph+':'+t]},t0=performance.now(),r=cpuThinkNow(w,s,lvs[s],FLOW[ph].what,[seed,ph,t+100*(rd|0)],sim,o);if(opt.log)opt.log.push([ph,t,s,o.how,Math.round(performance.now()-t0)]);return r};
   for(let ph=0;ph<FLOW.length;ph++){const f=FLOW[ph];prep(ph);
-    if(f.k==='drop'){const n=balls[di++]||f.n,q=[];for(let i=0;i<n;i++)q.push({t:i*gap,s:Math.min(32,Math.floor(rng(seed,ph,i,1)*33)),d:rng(seed,ph,i,2)<.5?-1:1});
-      let t=0,k=0;while((k<q.length||inPlay(w))&&t<60000){while(k<q.length&&q[k].t<=t){fire(w,q[k].s,q[k].d);k++}tick(w);t++;w.ev.length=0;w.done.length=0}continue}
+    if(f.k==='drop'){const n=balls[di++]||f.n,q=dropQ(seed,ph,n,gap,N,!!w.lnc);
+      let t=0,k=0;while((k<q.length||inPlay(w))&&t<60000){while(k<q.length&&q[k].t<=t){fireQ(w,q[k]);k++}tick(w);t++;w.ev.length=0;w.done.length=0}continue}
     const ord=ordOf(ph);
     if(f.sim&&opt.simG!==false){   // 同時配置(試合と同じく、被ったら赤い所と被ったギミックを避けて置き直し)
       for(let r=0;r<f.rounds;r++){let who=ord.slice();w.excl=undefined;
@@ -1168,8 +1202,8 @@ function startDrop(){
   match.dropping=true;cancelPend();if(match.net){match.h0=syncHash(world);match.s0=stateOf(world);match.tr=[]}   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
   ensureLive();live.before=null;const n=dropN(match.ph),g=match.gap;
   // 落とす位置は試合の種から決める(同じ種なら同じ位置。行動ログからの再現にも使える)
-  for(let i=0;i<n;i++)live.q.push({t:live.t+i*g,s:Math.min(32,Math.floor(rng(match.seed,match.ph,i,1)*33)),d:rng(match.seed,match.ph,i,2)<.5?-1:1});
-  if(g===0){while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d)}}
+  for(const z of dropQ(match.seed,match.ph,n,g,world.N,!!world.lnc)){z.t+=live.t;live.q.push(z)}
+  if(g===0){while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d,z.l)}}
   if(ui.speed===0)runInstant();
 }
 function exitMatch(){if(live)return;restoreRS();lastWin=null;$('winPop').hidden=true;ui.stamp=null;if(match&&match.net)window.NET.leave();match=null;cancelPend();clearDraft();ui.tool='pen';ui.tab='t';drawFace();changed()}
@@ -1294,7 +1328,7 @@ function refreshUI(){
   $('legend').innerHTML=[...Array(world.N).keys()].map(i=>`<span style="--c:${PC[i]}">${PN[i]}</span>`).join('')+'<span style="--c:#3a3f5c">消滅</span>';
   $('seedTxt').textContent='シード '+world.seed;syncParams();
   syncScores();$('hashTxt').textContent='盤面ハッシュ #'+hashOf(world);
-  $('restore').checked=ui.restore;$('goalBlk').checked=gbOf(world);$('undo').disabled=match?!ui.draft.length:!undoS.length;$('undo').hidden=mt&&!pen;$('redo').disabled=!redoS.length;
+  $('restore').checked=ui.restore;$('goalBlk').checked=gbOf(world);$('lncOn').checked=!!world.lnc;$('undo').disabled=match?!ui.draft.length:!undoS.length;$('undo').hidden=mt&&!pen;$('redo').disabled=!redoS.length;
   $('inkOk').hidden=!pen;$('inkOk').disabled=!ui.draft.length||!!live;
   const dropPh=inMatch()&&FLOW[match.ph].k==='drop';$('fabShoot').disabled=ui.bulkRunning;$('fabShoot').hidden=mt&&!(dropPh&&!match.dropping&&canDrop());$('fabShoot').textContent=match?(dropPh?`落とす!×${dropN(match.ph)}`:'撃つ!'):ui.rdOn?`撃つ!×${ui.rdN}`:'撃つ!';$('rdOn').checked=!!ui.rdOn;
   $('placeBtn').disabled=!(ui.touchPrev&&placing()&&GIM[ui.tool])||!!live;$('placeBtn').hidden=!(placing()&&GIM[ui.tool])||(mt&&!gimT);
@@ -1362,6 +1396,7 @@ $('resetTally').onclick=()=>{world.tally=world.tally.map(()=>0);refreshUI()};
 $('repair').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(isLine(p))p.hp=p.hp.map(v=>v>0?RS.lineHp:v);else p.hp=hpMax(p.kind)});changed();setStatus('耐久を全回復しました(壊れた所は戻りません)')};
 $('clearAll').onclick=()=>{if(live)return;pushUndo();world.pieces=[];changed();setStatus('盤面を空にしました(取り消しで戻せます)')};
 $('sample').onclick=()=>{if(live)return;pushUndo();const s=sampleBoard(world.N);world.pieces=s.pieces;world.nextId=s.nextId;changed()};
+$('lncOn').onchange=e=>{if(match||live){e.target.checked=!!world.lnc;return setStatus('試合中・落下中は変えられません',true)}pushUndo();if(e.target.checked)world.lnc=1;else delete world.lnc;changed()};   // ラボ:発射の方式
 $('goalBlk').onchange=e=>{if(match&&match.net&&inMatch()){e.target.checked=gbOf(world);return setStatus('オンライン対戦中は変えられません',true)}goalBlock=e.target.checked;if(world.gb!=null)world.gb=goalBlock;changed()};
 $('rndSeg').onclick=e=>{const v=+e.target.dataset.v;if(v){ui.rndN=v;refreshUI()}};
 $('rndB').onclick=()=>{if(live)return;pushUndo();world.pieces=[];const n=randomInto(world,ui.rndN,$('rndG').checked,Math.random);changed();setStatus(`ランダムに${n}個置きました(取り消しで戻せます)`)};
@@ -1401,7 +1436,7 @@ function goHome(){
   if(match)exitMatch();if(lobby){window.NET.leave();lobby=null}showHome('top');
 }
 function again(){if(!match)return;if(!match.net)return startMatch(world.N);if(window.NET.isHost)netStart()}
-function netStart(){window.NET.start({ver:window.NET.ver,cpuN:ui.lCpuN|0,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,gplus:ui.rule.gplus,flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
+function netStart(){window.NET.start({ver:window.NET.ver,cpuN:ui.lCpuN|0,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,gplus:ui.rule.gplus,flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
 function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=window.NET.code;
   ui.lCpuN=L.host?Math.max(0,Math.min(ui.lCpuN|0,NMAX-L.names.length)):0;const all=L.names.concat([...Array(ui.lCpuN).keys()].map(k=>'CPU'+(k+1))),n=all.length;
   $('lCount').textContent=`${L.names.length}人${ui.lCpuN?`+CPU${ui.lCpuN}`:''} / 最大${NMAX}人`;
@@ -1777,16 +1812,16 @@ function frame(t){
   if(match){pumpActs();turnTimer();cpuStep(t)}
   syncPieces();syncBalls();
   for(const p of world.pieces)if(p._f>0)p._f=Math.max(0,p._f-dt*5);
-  launcher.visible=!match;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
+  runLnc(dt);launcher.visible=!match&&!world.lnc;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
   updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);runFire(dt);runPfx(dt);syncGoals(dt);
   let sx=0,sy=0;if(shake.a>.01){shake.t+=dt;const r=.85+Math.random()*.3;sy=Math.sin(shake.t*78)*shake.a*r;sx=shake.big?Math.sin(shake.t*61+1.3)*shake.a*.8*r:0;shake.a*=Math.exp(-dt*(shake.big?8:12));if(shake.a<=.01)shake.big=false}
   camera.position.x+=sx;camera.position.y+=sy;renderer.render(scene,camera);camera.position.x-=sx;camera.position.y-=sy;
 }
 function start(d){
-  if(d&&d.code){try{const r=decode(d.code);world=r.w;if(r.rs)Object.assign(RS,r.rs)}catch(e){world=sampleBoard(4)}}else world=newWorld(2);
+  if(d&&d.code){try{const r=decode(d.code);world=r.w;if(r.rs)Object.assign(RS,r.rs)}catch(e){world=sampleBoard(4)}}else{world=newWorld(2);world.lnc=1}   // ラボも初めは首振りの発射口と釘
   buildDividers();drawFace();setView(ui.view);if(!(d&&d.code))showHome('top');refreshUI();drawBulk();
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={boomFx:(x,y)=>boom(x,y),exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 start({});
