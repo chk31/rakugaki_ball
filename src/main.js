@@ -36,7 +36,8 @@ function initSt(kind,x,y,ex){const g=GIM[kind];return g.init?g.init(x,y,ex):{}}
 /* 部品を作るだけ(番号は -1。盤面には足さない)。盤面に足すのは addPiece だけで、番号(通し番号 nextId)はそこで振る。
    作ったけれど置かなかった部品が番号を進めることはない(下書き・なぞり確認・CPU の候補・置けなかった行動)。w は互換のために残している引数で、使わない */
 function addPiece(w,p){p.id=w.nextId++;w.pieces.push(p);return p}
-function makePiece(w,kind,a,x,y,owner,ex){x=Math.round(+x||0);y=Math.round(+y||0);if(GIM[kind].stage)owner=-1;return{id:-1,kind,a:GIM[kind].rot?A120(a):0,x,y,owner,st:initSt(kind,x,y,ex),hp:100}}
+const hpMax=k=>GIM[k]&&GIM[k].hp||100;   // ギミックの最大耐久(ふつうは100。トンネルは200)
+function makePiece(w,kind,a,x,y,owner,ex){x=Math.round(+x||0);y=Math.round(+y||0);if(GIM[kind].stage)owner=-1;return{id:-1,kind,a:GIM[kind].rot?A120(a):0,x,y,owner,st:initSt(kind,x,y,ex),hp:hpMax(kind)}}
 function makeLine(w,pts,owner){return{id:-1,kind:'line',owner,pts:pts.map(q=>[Math.round(+q[0]||0),Math.round(+q[1]||0)]),hp:pts.slice(1).map(()=>RS.lineHp)}}
 function lenOf(pts){let s=0;for(let i=1;i<pts.length;i++){const dx=pts[i][0]-pts[i-1][0],dy=pts[i][1]-pts[i-1][1];s+=Math.sqrt(dx*dx+dy*dy)}return s}
 /* 引いた跡を SEGL ごとの点に並べ直す(線を引く操作と、サンプル・ランダムの盤面で共通)。lim はこの線に使える長さの残り */
@@ -273,7 +274,7 @@ function decode(str){str=str.trim();if(!str.startsWith('R1.'))throw new Error('R
       if(Array.isArray(q[3]))p.hp=p.hp.map((v,i)=>{const h=+q[3][i];return!isFinite(h)?v:h>0?Math.min(1000,h):-999});
       if(!p.hp.some(v=>v>0))continue;
       const fp=fpOf(p);if(fp.some(k=>!(k[1]>=GY0-5&&k[1]<=GYB+5)))continue;addPiece(w,p);continue}
-    const[k,a,x,y,o2,hp,st]=q;if(!GIM[k])continue;const p=makePiece(w,k,a|0,x,y,ow(o2),st&&typeof st==='object'?st:null);p.hp=Math.max(1,Math.min(100,+hp||100));
+    const[k,a,x,y,o2,hp,st]=q;if(!GIM[k])continue;const p=makePiece(w,k,a|0,x,y,ow(o2),st&&typeof st==='object'?st:null);p.hp=Math.max(1,Math.min(hpMax(k),+hp||hpMax(k)));
     addPiece(w,p)}
   return{w,aim:Array.isArray(o.a)?o.a:null,rs};
 }
@@ -376,7 +377,7 @@ function buildPiece(p,ghost){
   // 占める場所を薄い台座で示す(ここには線もほかのギミックも置けない)
   for(const k of fpOf(p)){const t=add(localCap(k[0]-cx,k[1]-cy,k[2]-cx,k[3]-cy,k[4],ghost?base:toon('#f4e3b5'),false));t.scale.z=.06;t.receiveShadow=true;t.castShadow=false}
   const gv=GIM[p.kind]&&GIM[p.kind].view,upd=(gv&&gv({g,p,add,mat,ghost,base,ol,L,d,rz,cx,cy}))||(()=>{});
-  return{g,upd:()=>{upd();if(!ghost&&mat.userData.hp!==p.hp){mat.userData.hp=p.hp;mat.color.copy(hpColor(p.owner,p.hp,100))}}};
+  return{g,upd:()=>{upd();if(!ghost&&mat.userData.hp!==p.hp){mat.userData.hp=p.hp;mat.color.copy(hpColor(p.owner,p.hp,hpMax(p.kind)))}}};
 }
 
 /* board */
@@ -1278,7 +1279,7 @@ $('nSeg').onclick=e=>{const v=+e.target.dataset.v;if(!v||v===world.N||live)retur
 $('shiftSeg').onclick=e=>{const v=e.target.dataset.v;if(v==null||live)return;world.shift=+v;world.go=undefined;drawFace();changed()};
 $('resetSt').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{const g=GIM[p.kind];if(g&&g.reset)g.reset(p)});changed()};
 $('resetTally').onclick=()=>{world.tally=world.tally.map(()=>0);refreshUI()};
-$('repair').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(isLine(p))p.hp=p.hp.map(v=>v>0?RS.lineHp:v);else p.hp=100});changed();setStatus('耐久を全回復しました(壊れた所は戻りません)')};
+$('repair').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(isLine(p))p.hp=p.hp.map(v=>v>0?RS.lineHp:v);else p.hp=hpMax(p.kind)});changed();setStatus('耐久を全回復しました(壊れた所は戻りません)')};
 $('clearAll').onclick=()=>{if(live)return;pushUndo();world.pieces=[];changed();setStatus('盤面を空にしました(取り消しで戻せます)')};
 $('sample').onclick=()=>{if(live)return;pushUndo();const s=sampleBoard(world.N);world.pieces=s.pieces;world.nextId=s.nextId;changed()};
 $('goalBlk').onchange=e=>{if(match&&match.net&&inMatch()){e.target.checked=gbOf(world);return setStatus('オンライン対戦中は変えられません',true)}goalBlock=e.target.checked;if(world.gb!=null)world.gb=goalBlock;changed()};
@@ -1612,7 +1613,7 @@ function showRemote(){
     if(!GIM[rc.c.k])return;const cd=candOf({nextId:-1},rc.c,rc.i);remoteObj=buildPiece(cd,PC[rc.i]);remoteObj.upd();remoteObj.g.position.z+=.05;addAim(remoteObj,cd);onTop(remoteObj.g);scene.add(remoteObj.g)}catch(e){remoteObj=null}
 }
 let hoverInfoT=0;
-function hoverInfo(){if(placing()||live||!ui.hover||performance.now()<hoverInfoT)return;hoverInfoT=performance.now()+120;const h=pieceAt(ui.hover);if(!h)return;const p=h.p;setStatus(isLine(p)?`線(${PN[p.owner]}) 耐久 ${p.hp[h.i]}/${RS.lineHp}`:`${nameOf(p.kind)}(${p.owner>=0?PN[p.owner]:'ステージ'}) 耐久 ${p.hp}/100`,false,true)}
+function hoverInfo(){if(placing()||live||!ui.hover||performance.now()<hoverInfoT)return;hoverInfoT=performance.now()+120;const h=pieceAt(ui.hover);if(!h)return;const p=h.p;setStatus(isLine(p)?`線(${PN[p.owner]}) 耐久 ${p.hp[h.i]}/${RS.lineHp}`:`${nameOf(p.kind)}(${p.owner>=0?PN[p.owner]:'ステージ'}) 耐久 ${p.hp}/${hpMax(p.kind)}`,false,true)}
 /* スタンプ:自分が置く番でない間(相手の番・落下中・試合後)、盤面をタップした所に絵文字を貼る。オンラインでは全員に見える。描画だけ */
 const stamps=[];const onTop=g=>g.traverse(o=>{o.renderOrder=10}); // 予測の表示はスタンプより手前
 let stampT=0;

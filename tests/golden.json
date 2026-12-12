@@ -1,30 +1,30 @@
 {
   "note": "サンプル盤面(4人・シード12345・物理定数は初期値)での基準値。物理や盤面コードの仕様を意図して変えたときだけ更新する。",
-  "board": "aa85be9c",
+  "board": "b6bd9f63",
   "shots": [
     {
       "step": 16,
       "dir": 1,
       "res": "g3",
-      "hash": "8a2b17b2"
+      "hash": "041bcb85"
     },
     {
       "step": 5,
       "dir": -1,
       "res": "g2",
-      "hash": "f8a98cd5"
+      "hash": "562b1614"
     },
     {
       "step": 25,
       "dir": 1,
       "res": "g2",
-      "hash": "c02c70de"
+      "hash": "d11b7adb"
     },
     {
       "step": 10,
       "dir": -1,
       "res": "g2",
-      "hash": "51572349"
+      "hash": "520783f8"
     }
   ]
 }
