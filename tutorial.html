@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>あそびかた — らくがきボール</title>
+<meta name="description" content="らくがきボールのルールと、基本セットのギミックの動きを動画で紹介します">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* あそびかたのページ:ゲームと同じ色と字(紺の太い輪郭、白いカード、黄・ピンク・青・ミント)。こちらは縦にスクロールする */
+:root{--ink:#1d2550;--mute:#5a628c;--yellow:#ffd23f;--pink:#ff5f9e;--blue:#3b6cff;--mint:#2fcf98;--red:#ff4d6d;--sky1:#7fd8ff;--sky2:#dff6ff}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:500 16px/1.75 "M PLUS Rounded 1c",system-ui,sans-serif;background:linear-gradient(180deg,var(--sky1),var(--sky2) 520px,#f4fbff) fixed}
+a{color:inherit}
+.wrap{max-width:980px;margin:0 auto;padding:18px 16px 60px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 18px}
+.logo{margin:0;font-size:clamp(28px,6vw,44px);font-weight:800;color:#fff;-webkit-text-stroke:8px var(--ink);paint-order:stroke;letter-spacing:.02em;line-height:1.2}
+.logo small{display:block;font-size:.45em;-webkit-text-stroke:5px var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:6px;font:800 15px/1 "M PLUS Rounded 1c",sans-serif;color:var(--ink);text-decoration:none;background:#fff;border:3px solid var(--ink);border-radius:999px;padding:10px 16px;box-shadow:0 4px 0 var(--ink);cursor:pointer;white-space:nowrap}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+.btn.y{background:var(--yellow)}.btn.b{background:var(--blue);color:#fff}
+header .btn{margin-left:auto}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+nav.toc a{font-weight:800;font-size:14px;text-decoration:none;background:#fff;border:2.5px solid var(--ink);border-radius:999px;padding:4px 12px}
+.intro{background:#fff;border:4px solid var(--ink);border-radius:22px;box-shadow:0 6px 0 var(--ink);padding:16px 20px;margin-bottom:30px}
+.intro p{margin:.3em 0}
+.intro b{background:linear-gradient(transparent 60%,#ffe58a 60%)}
+h2{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:800;margin:34px 0 14px}
+h2 .tag{font-size:13px;color:#fff;background:var(--ink);border-radius:999px;padding:2px 12px}
+h2 .dot{width:18px;height:18px;border-radius:50%;border:3px solid var(--ink);background:var(--c)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px}
+.card{background:#fff;border:4px solid var(--ink);border-radius:22px;box-shadow:0 6px 0 var(--ink);overflow:hidden;display:flex;flex-direction:column}
+.card video{display:block;width:100%;aspect-ratio:3/4;object-fit:cover;background:#cfeeff;border-bottom:4px solid var(--ink)}
+.card .body{padding:12px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.card h3{margin:0;font-size:19px;font-weight:800;display:flex;align-items:center;gap:8px}
+.card h3 .n{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--c,var(--yellow));border:3px solid var(--ink);font-size:14px}
+.card p{margin:0;font-size:15px}
+.card ul{margin:0;padding-left:1.2em;font-size:14.5px;color:var(--mute)}
+.card li b{color:var(--ink)}
+.card .try{margin-top:auto;padding-top:8px}
+.card .try .btn{font-size:13px;padding:7px 12px}
+.tip{font-size:13px;color:var(--mute)}
+footer{margin-top:40px;text-align:center}
+@media(prefers-reduced-motion:reduce){.card video{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 class="logo">らくがきボール<small>あそびかた</small></h1>
+    <a class="btn y" href="index.html">▶ ゲームへ</a>
+  </header>
+
+  <nav class="toc"><a href="#rule">ルール</a><a href="#basic">基本セットのギミック</a><a href="#sets">チュートリアル盤面</a></nav>
+
+  <div class="intro">
+    <p>盤面に<b>線を引き</b>、<b>ギミックを置いて</b>、上から落ちてくる玉を<b>自分の色のゴール</b>へ集めるゲームです。</p>
+    <p>線とギミックを置く番と、玉を落とす番をくり返し、最後にゴールに入った点がいちばん多い人の勝ち。玉の動きはいつも同じ決まりで計算されるので、うまく置けば狙いどおりに転がせます。</p>
+    <p class="tip">動画は画面に入ると流れます。「盤面で試す」を押すと、その盤面がゲームで開いて、自動で玉が落ち続けます(盤面にさわると止まって、自由に線を引けます)。</p>
+  </div>
+
+  <h2 id="rule"><span class="tag">ルール</span>試合のすすめかた</h2>
+  <div class="grid">
+    <article class="card" style="--c:var(--yellow)">
+      <video data-src="tutorial/media/flow.mp4" poster="tutorial/media/flow.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">1</span>試合の流れ</h3>
+        <p>線を引く番 → ギミックを置く番 → 玉を落とす、を2回くり返します。</p>
+        <ul><li>標準は <b>線1回 → ギミック1つ → 15球 → ギミック1つ → 線2回 → 30球</b>。</li><li>置く番には持ち時間があります(線30秒、ギミック40秒)。</li><li>1回目の落下のあとは、置く順が逆になります。ゴールの並びは置く順と同じ(左から1番目に置く人)。</li></ul>
+        <div class="try"><a class="btn" href="index.html">オフライン対戦で遊ぶ</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--pink)">
+      <video data-src="tutorial/media/draw.mp4" poster="tutorial/media/draw.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">2</span>線を引く</h3>
+        <p>盤面を指やマウスでなぞると、自分の色の線が引けます。線は浮き上がって、玉が当たるかべになります。</p>
+        <ul><li>1回に引ける長さには限りがあります(インク、初期300px)。</li><li>試合では下書きにたまり、「確定」でまとめて置きます。</li><li>線どうしは重ねてもよく、ギミックとは重ねられません。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=line">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--red)">
+      <video data-src="tutorial/media/line.mp4" poster="tutorial/media/line.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">3</span>線で行き先を変える</h3>
+        <p>ななめの線に乗った玉は転がって、線の端から落ちます。相手のゴールへ向かう玉も、線で自分のゴールへ曲げられます。</p>
+        <ul><li>動画では、右(青のゴール)へ落ちるはずの玉を、赤の線で左の赤のゴールへ運んでいます。</li><li>急な線ほど玉ははね返りやすく、ゆるい線ほどよく転がります。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=line">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--blue)">
+      <video data-src="tutorial/media/drop.mp4" poster="tutorial/media/drop.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">4</span>玉を落とす(発射口と釘)</h3>
+        <p>盤面の上に人数分の発射口があり、首を振りながら順番に玉を撃ち出します。すぐ下の釘で玉が散らばります。</p>
+        <ul><li>ゴールに入った玉1つで <b>1点</b>(×3ゲートなどで増えます)。</li><li>どこへ落ちるかは発射の時刻と釘で決まり、全員で同じ結果になります。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=drop">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--yellow)">
+      <video data-src="tutorial/media/boom.mp4" poster="tutorial/media/boom.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">5</span>止まった玉は爆発</h3>
+        <p>線のくぼみなどで玉が止まると、しばらくして爆発します。まわりの線とギミックを削り、玉ははじけ飛びます。</p>
+        <ul><li>爆発のダメージは近いほど大きく(60〜30)、線は区切りごとに耐久100。</li><li>爆発で線を壊した玉は、点が <b>×2</b> になります。</li><li>玉をためる「わな」を作ると、相手の線を壊せます。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=boom">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--mint)">
+      <video data-src="tutorial/media/refire.mp4" poster="tutorial/media/refire.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">6</span>やり直しゴール</h3>
+        <p>盤面の両はしの外にこぼれた玉は、だれの点にもならず、上からもう一度撃ち直されます。</p>
+        <ul><li>撃ち直した玉は、倍率と通ったゲートの記録をそのまま持ち越します。</li><li>バンパーは、撃ち直した玉にはもう一度点をくれます。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=refire">盤面で試す</a></div></div>
+    </article>
+  </div>
+
+  <h2 id="basic"><span class="tag">基本セット</span>ギミックの動き</h2>
+  <div class="grid">
+    <article class="card" style="--c:var(--pink)">
+      <video data-src="tutorial/media/bumper.mp4" poster="tutorial/media/bumper.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">B</span>バンパー</h3>
+        <p>当たった玉を強くはじきます。はじくたびに、その玉の点が <b>置いた人に入ります</b>(1つのバンパーで玉1つにつき1回)。</p>
+        <ul><li>ゴールに遠い所でも点がかせげます。</li><li>はじく向きは当たった場所で決まるので、玉の流れを散らすのにも使えます。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=bumper">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--yellow)">
+      <video data-src="tutorial/media/gate.mp4" poster="tutorial/media/gate.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">×3</span>×3ゲート</h3>
+        <p>棒の上を通った玉の点が <b>3倍</b> になります(1つのゲートで1回)。当たり判定はなく、玉は素通りします。</p>
+        <ul><li>だれのゲートでも、通った玉の点が増えます。増えた玉を自分のゴールへ導くのがコツ。</li><li>盤面の下の方(点線より下)には置けません。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=gate">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--red)">
+      <video data-src="tutorial/media/cannon.mp4" poster="tutorial/media/cannon.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">C</span>大砲</h3>
+        <p>触れた玉を込めて、決めた向き(上半分)へ撃ち出します。弾は <b>線を3区切りまで壊して突き抜けます</b>。</p>
+        <ul><li>相手の線に穴をあけたり、玉を反対側へ送ったりできます。</li><li>向きは置くときに決めます。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=cannon">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--blue)">
+      <video data-src="tutorial/media/tunnel.mp4" poster="tutorial/media/tunnel.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">T</span>トンネル</h3>
+        <p>入口から出口まで、道をなぞって引きます。上から入口に入った玉を道に沿って運び、出口から真下へ出します。</p>
+        <ul><li>長さは初期250pxまで。途中の線やかべは関係なく通り抜けます。</li><li>耐久は入口と出口で共有の200。爆発でどちらの口を削られても減ります。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=tunnel">盤面で試す</a></div></div>
+    </article>
+  </div>
+
+  <h2 id="sets"><span class="tag">チュートリアル盤面</span>組み合わせて見る</h2>
+  <div class="grid">
+    <article class="card" style="--c:var(--pink)">
+      <video data-src="tutorial/media/setA.mp4" poster="tutorial/media/setA.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">1</span>はじいて、ふやす</h3>
+        <p>バンパーで点をかせぎ、×3ゲートで玉の点をふやします。線で、ふえた玉をゴールへ導きます。</p>
+        <ul><li>バンパーの点は置いた人のもの。ゲートの倍率は通った玉のもの。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=setA">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--blue)">
+      <video data-src="tutorial/media/setB.mp4" poster="tutorial/media/setB.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">2</span>撃って、運ぶ</h3>
+        <p>大砲が玉を撃ち返し、トンネルが中央の玉を下へ運びます。線は大砲の弾に壊されます。</p>
+        <ul><li>大砲の向きと、トンネルの出口の位置で、玉の行き先が大きく変わります。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=setB">盤面で試す</a></div></div>
+    </article>
+    <article class="card" style="--c:var(--mint)">
+      <video data-src="tutorial/media/setC.mp4" poster="tutorial/media/setC.jpg" muted loop playsinline preload="none"></video>
+      <div class="body"><h3><span class="n">3</span>ぜんぶ入り(4人)</h3>
+        <p>基本セットの4つと線を、4人の盤面に置いた例です。本番に近い玉の流れが見られます。</p>
+        <ul><li>ギミックどうしがつながると、玉の行き先は読みにくくなります。ラボで何度も試してみましょう。</li></ul>
+        <div class="try"><a class="btn" href="index.html?tut=setC">盤面で試す</a></div></div>
+    </article>
+  </div>
+
+  <footer><a class="btn y" href="index.html">▶ ゲームへもどる</a></footer>
+</div>
+<script>
+// 動画は画面に入ったときだけ読み込んで流し、外れたら止める(全部いっしょに流すと重いため)
+(function () {
+  const vids = [...document.querySelectorAll('video[data-src]')];
+  const load = (v) => { if (!v.src) v.src = v.dataset.src; };
+  if (!('IntersectionObserver' in window)) { vids.forEach((v) => { load(v); v.autoplay = true; }); return; }
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    const v = e.target;
+    if (e.isIntersecting) { load(v); const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause();
+  }), { threshold: 0.35 });
+  vids.forEach((v) => io.observe(v));
+})();
+</script>
+</body>
+</html>

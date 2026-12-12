@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.21.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.22.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */

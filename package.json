@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "http-server -p 4173 -c-1 .",
     "test": "playwright test --trace off",
-    "test:chromium": "playwright test --project=chromium --trace off"
+    "test:chromium": "playwright test --project=chromium --trace off",
+    "tutorial:rec": "node tools/record-tutorial.cjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.48.0",

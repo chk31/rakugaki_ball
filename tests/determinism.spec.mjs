@@ -1064,3 +1064,16 @@ test('首振りの発射口と釘:同じ盤面なら同じ結果(基準値と一
   expect(r.m1).toBe(true);
   expect(r.m0).toBe(false);
 });
+
+test('チュートリアル盤面:どの盤面も部品が全部置け、?tut=id で開くと自動で玉が落ちる', async ({ page }) => {
+  const warns = [];
+  page.on('console', (m) => { if (m.type() === 'warning' && /^tut/.test(m.text())) warns.push(m.text()); });
+  const ids = await page.evaluate(() => { const L = window.__lab; for (const t of L.TUTS) L.tutWorld(t); return L.TUTS.map((t) => t.id); });
+  expect(warns).toEqual([]);
+  expect(ids.length).toBeGreaterThanOrEqual(10);
+  await page.goto('/?tut=bumper');
+  await page.waitForFunction(() => !!window.__lab && window.__lab.world.balls.length > 0, null, { timeout: 15000 });
+  const r = await page.evaluate(() => [window.__lab.world.pieces.map((p) => p.kind), document.getElementById('tutBar').hidden]);
+  expect(r[0]).toEqual(['bumper', 'bumper', 'bumper']);
+  expect(r[1]).toBe(false);
+});

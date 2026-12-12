@@ -351,3 +351,4 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .logL .lg.err{background:#ffd0da;border-color:#d6284f}
 #wtabs button.alert{position:relative}
 #wtabs button.alert::after{content:'';position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:#ff4d6d;border:1.5px solid var(--ink)}
+a.btn{text-decoration:none;display:flex;align-items:center;justify-content:center;color:inherit}   /* リンクのボタン(あそびかた) */

@@ -16,12 +16,14 @@ UIの文言・コメント・ドキュメントは日本語。
 | `src/gimmicks.js` | ギミックの定義 `GIM`。1つのギミックの中身(当たり判定・動き・置ける条件・見た目・アイコン・説明 `desc`・CPU)をここに1か所でまとめる。説明はアイテム図鑑と、選んだときのカードに出る。新しいギミックは `GIM` に1つ足すだけ(フックの一覧はファイルの先頭)。`stage:1` を付けたものはステージギミック(コインなど。プレイヤーは置けず、試合の始めに盤面が種から置く `placeCoins`)。`main.js` より先に読み、`main.js` の道具を呼ばれたときに使う |
 | `src/main.js` | 本体。シミュレーション・three.js描画・UIが1ファイルに同居(リファクタ候補) |
 | `tests/` | Playwright による決定論の回帰テスト。`golden.json` が基準値。`online.spec.mjs` は `peer-server.cjs`(ローカルのシグナリングサーバー)を使うオンライン対戦のテスト |
+| `tutorial.html` | あそびかたのページ(ルールと基本セットを動画つきで説明。縦にスクロールする別のページ)。動画は `tutorial/media/` |
+| `tools/record-tutorial.cjs` | チュートリアルの動画を作り直す道具(`npm run tutorial:rec`。ゲームを `?rec=1` で開いて録り、ffmpeg で mp4 にする) |
 | `docs/SPEC.md` | 現在の仕様 |
 | `.github/workflows/` | Pages への自動公開(main への push)とPRテスト |
 
 `src/main.js` は外側を `{ }` で囲まない(`gimmicks.js` と同じスコープで名前を共有するため)。中の区切り(`/* ---- ... ---- */` のコメント)はおおよそ次の順:
 1. rules(`RS0`/`RS` 物理定数、`PARAMS` スライダー定義。線の太さ `LR`・区切りの長さ `SEGL`)
-2. pieces(線 `makeLine`、ギミック `makePiece`(定義 `GIM` は `src/gimmicks.js`)。線を引いた跡を点に並べ直す `strokeAdd`/`strokeOf`)
+2. pieces(チュートリアル盤面 `TUTS`(`?tut=id` で開くデモ再生 `loadTut`/`runTut`)。線 `makeLine`、ギミック `makePiece`(定義 `GIM` は `src/gimmicks.js`)。線を引いた跡を点に並べ直す `strokeAdd`/`strokeOf`)
 3. geometry / shapes(当たり判定の形:円 `C()` とカプセル `S()`。線は区切りごとのカプセル `lineShapes`。重なり判定用の足跡 `fpOf` と `overlaps`)
 4. world / sim(`tick` `substep` `deepest` `resolve` `explode` `runShot`。首振りの発射口と釘(`w.lnc`、`lncA` 角度・`fireL` 発射・`PEGS` 釘・落下の予定 `dropQ`)。送風機の風のさえぎり `occluded`。最大耐久 `hpMax`(`GIM[k].hp`、なければ100)。耐久無限 `p.fix`)
 5. placement(`validate` 重なり・範囲・ゴールを塞ぐ配置の判定 `reach`)
