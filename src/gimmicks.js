@@ -225,17 +225,20 @@ const GIM={
     cpu:{cand:(C,x,y,Rn)=>({ex:{a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]}}),tweak(n,Rn){n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)))}}},
 
   /* 送風機:向いている方向へ、帯の中の玉を押し続ける(玉の速さに毎サブステップ FAN_A×DT を足す)。本体には当たる */
-  fan:{name:'送風機',desc:'向いている方へ風を出し、帯の中の玉を押し続ける。上向きなら玉を持ち上げ、横向きなら流れを曲げる。',rot:1,
+  fan:{name:'送風機',desc:'向いている方へ風を出し、帯の中の玉を押し続ける。上向きなら玉を持ち上げ、横向きなら流れを曲げる。風は線やギミックの裏には届かない。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,FAN_R+3]],
     shapes:p=>[C(p.x,p.y,FAN_R,{pid:p.id})],
-    pass(w,b,p){if(b.proj)return false;const d=dirOf(p.a);if(inBand(b,p,d,FAN_L,FAN_W)){b.vx+=d[0]*FAN_A*DT;b.vy+=d[1]*FAN_A*DT}return false},
+    pass(w,b,p,sh){if(b.proj)return false;const d=dirOf(p.a);if(inBand(b,p,d,FAN_L,FAN_W)&&!fanBlocked(b,p,d,sh)){b.vx+=d[0]*FAN_A*DT;b.vy+=d[1]*FAN_A*DT}return false},
     view({ol,p,add,mat,ghost,base,rz}){ // 台と回る羽根、風の帯(流れる縞)
       add(M(cylGeo(FAN_R/10,1.4),mat,ol));const piv=add(new THREE.Group());piv.position.z=1.9;piv.rotation.z=rz;
       const hub=new THREE.Group();hub.rotation.y=Math.PI/2;piv.add(hub);
       for(let i=0;i<3;i++){const bl=M(boxGeo(.35,1.1,.12),ghost?mat:white,ol);bl.position.set(0,.55,0);const arm=new THREE.Group();arm.rotation.z=i*Math.PI*2/3;arm.add(bl);hub.add(arm)}
       const zone=new THREE.Mesh(new THREE.PlaneGeometry(FAN_L/10,FAN_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#bfe9ff',transparent:true,opacity:.28,depthWrite:false}));zone.position.set(FAN_L/20,0,.08);zone.renderOrder=2;piv.add(zone);
       const st=[];for(let i=0;i<4;i++){const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.18),ghost?base:new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:.8,depthWrite:false}));m.position.set(0,(i-1.5)*1.2,.1);piv.add(m);st.push(m)}
-      return()=>{const t=performance.now()/1000;hub.rotation.x=t*14;st.forEach((m,i)=>{const u=((t*1.2+i*.37)%1);m.position.x=1.2+u*(FAN_L/10-1.6);if(!ghost)m.material.opacity=.8*(1-u)})}},
+      let len=FAN_L,nt=0;   // 見た目の風の長さ:中心の線上で最初にさえぎられる所まで(描画だけ。ときどき測り直す)
+      return()=>{const t=performance.now()/1000;hub.rotation.x=t*14;
+        if(!ghost&&t>nt){nt=t+.4;len=fanReach(p);zone.scale.x=len/FAN_L;zone.position.x=len/20}
+        st.forEach((m,i)=>{const u=((t*1.2+i*.37)%1);m.position.x=1.2+u*(Math.max(1.7,len/10)-1.6);if(!ghost)m.material.opacity=.8*(1-u)})}},
     icon:(c,st)=>`<circle cx="12" cy="20" r="8" fill="${c}" ${st}/><path d="M12 13 L14 20 L12 27 L10 20 Z" fill="#fff" ${st}/><path d="M22 14 H35 M22 20 H37 M22 26 H35" stroke="#5aa9e6" stroke-width="3" stroke-linecap="round"/>`},
 
   /* 分裂ゲート:当たり判定なし。玉が棒の上を通ると、同じ点の玉が2つに割れ、棒の向きに左右へ分かれる(1つのゲートにつき1回) */
@@ -521,6 +524,11 @@ const GIM={
     icon:(c,st)=>`<path d="M20 34 C20 24 12 22 8 14 M20 30 C22 20 30 18 33 10 M20 34 C18 26 26 24 28 30" stroke="#3fae5a" stroke-width="3.5" fill="none" stroke-linecap="round"/><ellipse cx="20" cy="33" rx="6" ry="4" fill="${c}" ${st}/><ellipse cx="12" cy="13" rx="4" ry="2.5" fill="#5ccf6b" transform="rotate(-35 12 13)"/>`}
 };
 /* 範囲に力をかけるギミックの共通部分:玉が向き d の帯(長さ L、半幅 hw)の中にいるか */
+// 送風機の風が玉まで届くか:吹き出し口(玉と同じ横ずれの位置)から玉の中心までを線分で結び、間に線やギミックがあれば届かない
+const fanBlocked=(b,p,d,sh)=>{if(!sh)return false;const rx=b.x-p.x,ry=b.y-p.y,v=-rx*d[1]+ry*d[0],sx=p.x+d[0]*FAN_R-d[1]*v,sy=p.y+d[1]*FAN_R+d[0]*v;return occluded(sh,sx,sy,b.x,b.y,p.id)};
+// 描画用:風が中心の線上でどこまで届くか(px)
+function fanReach(p){if(typeof world==='undefined'||!world.pieces.includes(p))return FAN_L;const d=dirOf(p.a),sh=lineShapes(world.pieces).concat(...world.pieces.filter(q=>!isLine(q)).map(gimShapes)),sx=p.x+d[0]*FAN_R,sy=p.y+d[1]*FAN_R;
+  for(let u=FAN_R+8;u<=FAN_L;u+=8)if(occluded(sh,sx,sy,p.x+d[0]*u,p.y+d[1]*u,p.id))return Math.max(FAN_R+4,u-8);return FAN_L}
 const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*d[1]+ry*d[0];return u>0&&u<L&&v<hw&&v>-hw};
 // ギミックの共通の入口(定義にないフックは何もしない)
 const gReady=p=>{const g=GIM[p.kind];return!g||!g.ready||g.ready(p)};

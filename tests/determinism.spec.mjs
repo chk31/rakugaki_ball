@@ -996,3 +996,17 @@ test('線とトンネルをなぞっている途中で画面の下の端まで�
   const tun = await drag('tunnel');
   expect(tun[1]).toEqual(['tunnel']);
 });
+
+test('送風機の風は、線やギミックの裏には届かない', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, o = [];
+    for (const wall of [0, 1]) {
+      const w = L.newWorld(2); L.addPiece(w, L.makePiece(w, 'fan', 90, 300, 600, 0));   // 真上へ吹く
+      if (wall) L.addPiece(w, L.makeLine(w, [[200, 520], [420, 520]], 1));   // 風の帯を横切る線
+      const b = L.addBall(w, 300, 450, 0, 0); L.tick(w); o.push(b.vy);
+    }
+    return o;
+  });
+  expect(r[0]).toBeLessThan(0);   // さえぎる物がなければ持ち上がる
+  expect(r[1]).toBeGreaterThan(0);   // 線の裏では風が届かず、重力で落ちる
+});

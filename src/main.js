@@ -55,6 +55,11 @@ function clampPt(x,y){y=Math.max(GY0+LR+1,Math.min(GYB-LR-1,y));x=Math.max(xL(y)
 function closest(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;let t=l2>0?((px-ax)*dx+(py-ay)*dy)/l2:0;t=t<0?0:t>1?1:t;return[ax+dx*t,ay+dy*t]}
 function ptSeg(px,py,ax,ay,bx,by){const c=closest(px,py,ax,ay,bx,by),dx=px-c[0],dy=py-c[1];return Math.sqrt(dx*dx+dy*dy)}
 function ptShape(x,y,s){if(s.k===0){const dx=x-s.x,dy=y-s.y;return Math.sqrt(dx*dx+dy*dy)-s.r}return ptSeg(x,y,s.ax,s.ay,s.bx,s.by)-s.r}
+// 線分 a→b が当たり判定のどれかにさえぎられるか(skip の部品と仕切りは見ない)。風の届く・届かないに使う
+function occluded(shapes,ax,ay,bx,by,skip){const x0=Math.min(ax,bx),x1=Math.max(ax,bx),y0=Math.min(ay,by),y1=Math.max(ay,by);
+  for(const s of shapes){if(s.wall||s.pid===skip||s.x1<x0||s.x0>x1||s.y1<y0||s.y0>y1)continue;
+    if(s.k===0?ptSeg(s.x,s.y,ax,ay,bx,by)<s.r:segSeg(ax,ay,bx,by,s.ax,s.ay,s.bx,s.by)<s.r)return true}
+  return false}
 const cross=(ax,ay,bx,by,px,py)=>(bx-ax)*(py-ay)-(by-ay)*(px-ax);
 // 線分どうしの距離(交差していれば0)
 function segSeg(ax,ay,bx,by,cx,cy,dx,dy){
@@ -151,7 +156,7 @@ function sideWalls(b){
   if(d<BR){b.x-=nx*(BR-d);b.y+=ny*(BR-d);const vn=-b.vx*nx+b.vy*ny;if(vn<0){b.vx+=(1+RS.eWall)*vn*nx;b.vy-=(1+RS.eWall)*vn*ny}}
 }
 /* 通過で反応するギミック(ゲート・トンネル入口)。配置順に見て、pass が true を返したらそこまで */
-function triggers(w,b){for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.pass&&g.pass(w,b,p))return}}
+function triggers(w,b,shapes){for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.pass&&g.pass(w,b,p,shapes))return}}   // shapes:いまの当たり判定(風が障害物にさえぎられるかを見る)
 function substep(w,shapes){
   for(const b of w.balls){
     if(b.dead||b.held)continue;
@@ -164,7 +169,7 @@ function substep(w,shapes){
     sideWalls(b);
     {const br=rb(b);if(b.y<br){b.y=br;if(b.vy<0)b.vy=-b.vy*RS.eWall}}
     b.pt=b.ct;
-    if(!b.rock)triggers(w,b);   // 大岩はゲート・トンネル・コインなど通過で反応するものを素通りする
+    if(!b.rock)triggers(w,b,shapes);   // 大岩はゲート・トンネル・コインなど通過で反応するものを素通りする
     if(b.dead)continue;   // 通過で消えた玉(鬼の首の火)
     if(b.y>GOALY&&SG()>0&&(b.x<goalX(w.N,0)||b.x>goalX(w.N,w.N))){if((b.rf|0)<RF_MAX&&!b.rock)refire(w,b);else{b.dead='side';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'side'})}continue}
     if(b.y>GOALY){let i=Math.floor((b.x-goalX(w.N,0))/goalW(w.N));i=i<0?0:i>=w.N?w.N-1:i;const own=gOwn(w,i);
