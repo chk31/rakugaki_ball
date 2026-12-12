@@ -1692,19 +1692,27 @@ new ResizeObserver(fit).observe(view);new ResizeObserver(fit).observe($('bottom'
 /* main loop */
 let last=performance.now(),chipT=0;
 const LIVE_MAX=240,LIVE_FX=8;
+/* 最後の1個のスローモーション(描画だけ。再生の速さを変えるだけで結果は変わらない):
+   試合の落下で、もう落とす玉がなく、残りの玉が1個だけで、それがゴールの近くまで下りてきたら、再生を SLOW_R 倍に落とし、玉のまわり以外を暗くする */
+const SLOW_R=.22,slow={k:0,hold:0,shown:false};
+function slowWant(){if(!live||!match||!match.dropping||live.q.length||world.balls.length!==1)return null;const b=world.balls[0];
+  if(b.dead||b.held||b.tun||b.vy<=0||b.y<GOALY-130||b.y>GOALY+10)return null;for(const p of world.pieces){const g=GIM[p.kind];if(g&&g.busy&&g.busy(p))return null}return b}
+function runSlow(raw){const b=slowWant();if(b){if(slow.hold<=0&&slow.k<.05)SFX.play('slow',{x:b.x});slow.hold=.25}else slow.hold-=raw;const tg=slow.hold>0?1:0;slow.k+=(tg-slow.k)*Math.min(1,raw*(tg?9:6));if(slow.k<.005)slow.k=0;
+  const el=$('slowfx'),on=slow.k>.02;if(on!==slow.shown){slow.shown=on;el.hidden=!on}if(!on)return;el.style.opacity=String(Math.min(1,slow.k*1.2));
+  if(b){const o=ballObjs.get(b.id);const v=(o&&o.m?o.m.position.clone():new THREE.Vector3(X(b.x),Y(b.y),DEP)).project(camera),r=view.getBoundingClientRect();el.style.setProperty('--x',((v.x+1)/2*r.width)+'px');el.style.setProperty('--y',((1-v.y)/2*r.height)+'px')}}
 function frame(t){
   requestAnimationFrame(frame);   // 先に次を予約し、途中で例外が出ても描画が止まらないようにする
   const raw=Math.max(0,(t-last)/1000),dt=Math.min(.05,raw);last=t;
   /* 玉は経過時間で進める(1ティック=1/60秒×速度)。描画の回数(モニターの Hz や処理の重さ)では再生の長さが変わらない。
      重くて遅れた分・ウィンドウが隠れて止まっていた分は、1回の描画で最大 LIVE_MAX ティックずつ追いつく(追いつき中は演出を省く) */
-  if(live){let rt=Math.min(120,raw);hs.cool-=raw;
+  if(live){let rt=Math.min(120,raw);hs.cool-=raw;runSlow(raw);
     if(hs.stop>0){const u=Math.min(hs.stop,rt);hs.stop-=u;rt-=u}else if(hs.debt>0){const ex=Math.min(hs.debt,rt*HS.repay);hs.debt-=ex;rt+=ex}   /* 止めた分は1.5倍速で取り返す */
     const nb=world.balls.length;if(nb!==live.nb){live.nb=nb;live.still=0}else live.still=(live.still||0)+raw;
-    live.ff=ffOn&&ui.speed>0?ffMul(live.still):1;
-    live.acc=(live.acc||0)+rt*60*(ui.speed||1)*live.ff;const n=Math.min(LIVE_MAX,Math.floor(live.acc)),fx=n<=LIVE_FX;
+    live.ff=ffOn&&ui.speed>0&&slow.k<.01?ffMul(live.still):1;
+    live.acc=(live.acc||0)+rt*60*(ui.speed||1)*live.ff*(1-slow.k*(1-SLOW_R));/* スローモーション中は再生をゆっくりにする(結果は変わらない) */const n=Math.min(LIVE_MAX,Math.floor(live.acc)),fx=n<=LIVE_FX;
     for(let i=0;i<n&&liveBusy();i++){live.acc--;liveTick();consumeEvents(fx);if(world.done.length)settleDone()}
     if(!liveBusy())endAll();else if(t>chipT){chipT=t+150;syncScores()}}
-  else{hs.stop=hs.debt=0}
+  else{hs.stop=hs.debt=0;runSlow(raw)}
   {const f=live&&live.ff>1?live.ff:1,el=$('ffb'),h=f>1?'⏩ 早送り ×'+f:'';if(el.textContent!==h){el.textContent=h;el.hidden=!h}}   // 早送り中の印
   if(ui.mode==='timing'){ui.swAcc+=dt*60;let moved=false;while(ui.swAcc>=ui.sweepT){ui.swAcc-=ui.sweepT;ui.swStep+=ui.swDir;if(ui.swStep>32){ui.swStep=31;ui.swDir=-1}else if(ui.swStep<0){ui.swStep=1;ui.swDir=1}moved=true}if(moved&&sheetOpen==='bulk')drawBulk()}
   if(boardFlare!==RS.flare+'|'+RS.sideG){rebuildBoard();fit()}

@@ -9,7 +9,7 @@
   let ctx = null, master = null, noiseBuf = null;
   const last = {}, voices = {};
   // 種類ごとの最短間隔(秒)と同時発音数
-  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
+  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], slow: [1, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
 
   function init() {
     if (ctx) return ctx;
@@ -164,6 +164,10 @@
     stamp(t, o) { tone(o, t, { type: 'sine', f0: 400, f1: 900, dur: 0.09, vol: 0.2 }); tone(o, t + 0.07, { type: 'sine', f0: 1200, dur: 0.06, vol: 0.12 }); }, // ポコッ
     scratch(t, o, { v = 0.5 }) { // カサッ:紙をペン先がこする粒(なぞった道のりごとに1つ)。高さと大きさは速さで変わる
       noise(o, t, { dur: 0.028 + Math.random() * 0.02, vol: 0.05 + 0.1 * v, f: 2600 + Math.random() * 2400 + 1500 * v, q: 1.4 });
+    },
+    slow(t, o) { // スローモーションに入る:ヒュウン(低く下がる)
+      tone(o, t, { type: 'triangle', f0: 520, f1: 90, dur: 0.6, vol: 0.16, attack: 0.03 });
+      noise(o, t, { dur: 0.5, vol: 0.1, type: 'lowpass', f: 2400, f1: 200, q: 0.6 });
     },
     penDown(t, o) { // ペン先を紙に置く:トッ
       noise(o, t, { dur: 0.03, vol: 0.12, f: 1800, q: 2 });

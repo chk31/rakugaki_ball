@@ -12,6 +12,9 @@ body{margin:0;color:var(--ink);font:500 15px/1.5 "M PLUS Rounded 1c",system-ui,s
 .app,.stage{position:relative;height:100%;overflow:hidden}
 #view{position:absolute;inset:0;touch-action:none}
 #view canvas{display:block;width:100%;height:100%}
+/* 最後の1個がゴールする直前のスローモーション:玉のまわりだけ明るく、外側を暗く。--x --y は玉の画面上の位置 */
+.slowfx{position:absolute;inset:0;z-index:2;pointer-events:none;background:radial-gradient(circle at var(--x,50%) var(--y,80%),transparent 70px,rgba(16,20,56,.18) 140px,rgba(16,20,56,.55) 340px)}
+.slowfx b{position:absolute;left:50%;top:18%;transform:translateX(-50%) skewX(-10deg);font-size:30px;font-weight:900;letter-spacing:.2em;color:#fff;-webkit-text-stroke:2px var(--ink);text-shadow:0 4px 0 var(--ink);opacity:.9}
 .toast{position:absolute;left:50%;bottom:calc(var(--bot) + 8px);transform:translateX(-50%);z-index:7;pointer-events:none;background:#ffe1e6;border:3px solid var(--ink);border-radius:12px;padding:3px 12px;font-weight:800;box-shadow:0 3px 0 var(--ink);max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .toast.info{background:#fff;bottom:calc(var(--bot) + 50px);z-index:6}
 .banner{position:relative;max-width:100%;display:flex;align-items:center;gap:8px;background:#fff;border:3px solid var(--ink);border-radius:999px;padding:4px 6px 4px 12px;box-shadow:0 4px 0 var(--ink);font-weight:800;white-space:nowrap;max-width:calc(100% - 16px)}
