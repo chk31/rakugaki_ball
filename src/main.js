@@ -521,7 +521,7 @@ function syncBalls(){syncGclose();spaceTex.offset.x=performance.now()/1000*.06;
     if(hot&&!o.glow){o.glow=fireSpr(.95);scene.add(o.glow)}else if(!hot&&o.glow){scene.remove(o.glow);o.glow.material.dispose();o.glow=null}
     {const tc=b.proj?'#ff7a3d':hot?'#ff7a1a':'#ffffff';if(o.tc!==tc){o.tc=tc;o.t.material.color.set(tc)}if(b.proj&&live&&Math.random()<.45)sparks(b.x,b.y,Math.random()<.5?'#ffd23f':'#ff7a3d',1,5,1.6)}   // 大砲の弾は火花を散らして飛ぶ
     if(o.lab)o.lab.position.set(X(b.x),Y(b.y)+1.6,DEP+1.5);
-    {const l=o.tr[o.tr.length-1];if(l&&Math.abs(l.y-Y(b.y))>20)o.tr.length=0}o.tr.push(new THREE.Vector3(X(b.x),Y(b.y),1.2));   // 打ち直し・吸い込みで大きく飛んだら尾を切るif(o.tr.length>14)o.tr.shift();o.t.geometry.setFromPoints(o.tr)}
+    {const l=o.tr[o.tr.length-1];if(l&&Math.abs(l.y-Y(b.y))>20)o.tr.length=0}o.tr.push(new THREE.Vector3(X(b.x),Y(b.y),1.2));/* 打ち直し・吸い込みで大きく飛んだら尾を切る */if(o.tr.length>14)o.tr.shift();o.t.geometry.setFromPoints(o.tr)}
 }
 const starTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.translate(64,64);g.fillStyle='#ffd23f';g.strokeStyle='#1d2550';g.lineWidth=8;g.beginPath();for(let i=0;i<16;i++){const r=i%2?26:58,a=i*Math.PI/8;g.lineTo(Math.cos(a)*r,Math.sin(a)*r)}g.closePath();g.stroke();g.fill();g.fillStyle='#ff5f9e';g.beginPath();g.arc(0,0,18,0,7);g.fill();return new THREE.CanvasTexture(c)})();
 const ringTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.strokeStyle='#ffffff';g.lineWidth=10;g.beginPath();g.arc(64,64,54,0,7);g.stroke();g.strokeStyle='#ff7a3d';g.lineWidth=4;g.beginPath();g.arc(64,64,48,0,7);g.stroke();return new THREE.CanvasTexture(c)})();
