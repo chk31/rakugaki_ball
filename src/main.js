@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.19.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.20.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -1223,6 +1223,32 @@ function turnTimer(){
 }
 // 勝者の演出:順位表のカード、紙吹雪、勝った色のゴールを金色で囲む(描画側のみ)
 const winners=()=>{const t=world.tally.slice(0,world.N),mx=Math.max(...t);return t.map((v,i)=>v===mx?i:-1).filter(i=>i>=0)};
+/* 勝利のトロフィー:別の小さい three.js の画面に、金色のトゥーンのトロフィー(紺の輪郭、勝った色の帯と台)を作り、
+   上から回りながら落ちてきて弾み、そのあとくるくる回り続ける。きらめきが時々走る。WebGL が使えなければ絵文字のまま */
+const trophy=(()=>{let R=null,sc,cam,g,band,plinth,glint,t0=0,ang=0,lastT=0,raf=0;
+  function build(){const el=$('crown');try{R=new THREE.WebGLRenderer({alpha:true,antialias:true})}catch(e){R=null;return false}
+    R.setPixelRatio(Math.min(2,devicePixelRatio||1));R.setSize(170,170,false);R.outputColorSpace=THREE.SRGBColorSpace;el.appendChild(R.domElement);el.classList.add('c3');
+    sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0x8090c0,1.1));const dl=new THREE.DirectionalLight(0xffffff,2.2);dl.position.set(3,5,6);sc.add(dl);
+    cam=new THREE.PerspectiveCamera(30,1,.1,50);cam.position.set(0,.5,8.6);cam.lookAt(0,.15,0);
+    const gold=toon('#ffc93a'),gold2=toon('#ffe07a');g=new THREE.Group();sc.add(g);
+    const prof=[[0,.35],[.68,.46],[.86,.95],[.92,1.45],[1.02,1.5],[1.07,1.46],[.98,.92],[.8,.38],[.45,.04],[0,0]].reverse().map(p=>new THREE.Vector2(p[0],p[1]));   // 下から上へ(外側の面が表になる向き)
+    const cup=M(new THREE.LatheGeometry(prof,40),gold);cup.position.y=-.05;g.add(cup);
+    band=new THREE.Mesh(new THREE.TorusGeometry(.95,.09,10,40),toon('#ff4d6d'));band.rotation.x=Math.PI/2;band.position.y=.95;g.add(band);
+    for(const s of[-1,1]){const h=M(new THREE.TorusGeometry(.36,.085,10,24,Math.PI*1.25),gold);h.position.set(s*1.0,.95,0);h.rotation.z=s>0?-Math.PI*.62:Math.PI*.38+Math.PI;g.add(h)}
+    const knob=M(new THREE.SphereGeometry(.2,16,12),gold2);knob.position.y=-.12;g.add(knob);
+    const stem=M(new THREE.CylinderGeometry(.13,.2,.5,16),gold);stem.position.y=-.42;g.add(stem);
+    const base=M(new THREE.CylinderGeometry(.55,.68,.2,28),gold);base.position.y=-.72;g.add(base);
+    plinth=M(new THREE.BoxGeometry(1.25,.42,1.25),toon('#3b8bff'));plinth.position.y=-1.03;g.add(plinth);
+    const star=M(new THREE.OctahedronGeometry(.16,0),gold2);star.position.set(0,-1.03,.64);star.scale.set(1,1,.35);g.add(star);
+    glint=new THREE.Sprite(new THREE.SpriteMaterial({map:sparkTex,color:0xffffff,transparent:true,depthTest:false,opacity:0}));glint.scale.set(.7,.7,1);sc.add(glint);return true}
+  function loop(t){if($('winPop').hidden){raf=0;return}raf=requestAnimationFrame(loop);const dt=Math.min(.05,(t-lastT)/1000||0);lastT=t;const k=(t-t0)/1000;
+    // 落ちてくる(0.25秒から0.85秒、最後に弾む)。回る速さは速いところから、くるくる一定の速さへ
+    const u=Math.max(0,Math.min(1,(k-.25)/.6)),bo=u<1?1-Math.pow(1-u,3):1,bounce=u>=1?Math.exp(-(k-.85)*6)*Math.sin((k-.85)*16)*.18:0;
+    g.position.y=(1-bo)*4.2+bounce+(u>=1?Math.sin(k*2.4)*.06:0);const s=.3+.7*bo;g.scale.setScalar(s);
+    ang+=dt*(2.4+14*Math.exp(-Math.max(0,k-.25)*2.2));g.rotation.y=ang;g.rotation.z=Math.sin(k*1.7)*.06;
+    const gk=(k*.8)%1.6;glint.material.opacity=gk<.35?Math.sin(gk/.35*Math.PI):0;glint.position.set(-.55+gk*.9,1.1+gk*.2,1.2);glint.material.rotation=k*3;
+    R.render(sc,cam)}
+  return{show(col,base){if(!R&&!build())return;band.material=toon(col);plinth.material=toon(base||col);ang=0;t0=lastT=performance.now();if(!raf)raf=requestAnimationFrame(loop)}}})();
 function winFx(){
   const t=world.tally.slice(0,world.N),win=winners(),me=match.net?match.me:-1,iWon=win.includes(me)&&win.length===1;
   const order=[...t.keys()].sort((a,b)=>t[b]-t[a]||a-b);let rank=0,prev=null;
@@ -1242,6 +1268,7 @@ function winFx(){
     e.style.setProperty('--dx',((side?-1:1)*(80+Math.random()*innerWidth*.55))+'px');e.style.setProperty('--dy',(-(innerHeight*.45+Math.random()*innerHeight*.4))+'px');
     e.style.animationDelay=(.15+wv*.9+Math.random()*.15)+'s';e.style.animationDuration=(2+Math.random()*1.2)+'s'}
   card.hidden=false;card.classList.remove('go');void card.offsetWidth;card.classList.add('go');
+  try{trophy.show(match.net&&!win.includes(me)?'#9aa0b5':PC[win[0]],win.length>1?'#1d2550':null)}catch(e){}   // 回るトロフィー(引き分けは紺の台)
   // 得点は0から数え上げる
   const pts=[...card.querySelectorAll('.rank .pt')],goal=order.map(i=>t[i]),t0=performance.now()+900;pts.forEach(e=>e.textContent='0');
   (function count(now){const u=Math.max(0,Math.min(1,(now-t0)/1100)),k=1-(1-u)*(1-u)*(1-u);pts.forEach((e,i)=>e.textContent=Math.round(goal[i]*k));if(u<1&&!card.hidden)requestAnimationFrame(count)})(performance.now());

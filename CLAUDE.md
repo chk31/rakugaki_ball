@@ -23,14 +23,14 @@ UIの文言・コメント・ドキュメントは日本語。
 1. rules(`RS0`/`RS` 物理定数、`PARAMS` スライダー定義。線の太さ `LR`・区切りの長さ `SEGL`)
 2. pieces(線 `makeLine`、ギミック `makePiece`(定義 `GIM` は `src/gimmicks.js`)。線を引いた跡を点に並べ直す `strokeAdd`/`strokeOf`)
 3. geometry / shapes(当たり判定の形:円 `C()` とカプセル `S()`。線は区切りごとのカプセル `lineShapes`。重なり判定用の足跡 `fpOf` と `overlaps`)
-4. world / sim(`tick` `substep` `deepest` `resolve` `explode` `runShot`)
+4. world / sim(`tick` `substep` `deepest` `resolve` `explode` `runShot`。送風機の風のさえぎり `occluded`。最大耐久 `hpMax`(`GIM[k].hp`、なければ100)。耐久無限 `p.fix`)
 5. placement(`validate` 重なり・範囲・ゴールを塞ぐ配置の判定 `reach`)
 6. hash & codes(`hashOf` FNV-1a、盤面コード `R1.` + Base64URL の `encode`/`decode`)
 7. three.js 描画(トゥーンシェーディング、外側に法線押し出しの輪郭線、見上げ/正面の2つのカメラ)
 8. UI(`refreshUI`、メニューウィンドウ `openSheet`、インクの残り `syncInk`)
-9. 試合(CPU `cpuGen`(候補作り)/`cpuFin`(選ぶ)/`cpuThink`、先読み `cpuPrep`、`cpuStep`、強さ `CPU_LV`・タイプ `CPU_TY`、画面なしの CPU どうしの試合 `cpuDuel`、`FLOW` 6段階の定義、順番 `phaseOrder`(置く順の指定は `match.ord0`)、線の下書き `ui.draft` と `commitDraft`、行動 `act` → `applyAct`、上部の帯 `renderBanner`、勝者のカード `winFx`)とメインメニュー・オンライン(`showHome`、`netH` が `NET` からの通知を受ける)
+9. 試合(CPU `cpuGen`(候補作り)/`cpuFin`(選ぶ)/`cpuThink`、先読み `cpuPrep`、`cpuStep`、強さ `CPU_LV`・タイプ `CPU_TY`、画面なしの CPU どうしの試合 `cpuDuel`、`FLOW` 6段階の定義、順番 `phaseOrder`(置く順の指定は `match.ord0`)、線の下書き `ui.draft` と `commitDraft`、行動 `act` → `applyAct`、上部の帯 `renderBanner`、勝者のカード `winFx` と回るトロフィー `trophy`、中央のステージギミック `placeMid`。ゴールの並びは置く順 `phaseOrder(0)` と同じ)とメインメニュー・オンライン(`showHome`、`netH` が `NET` からの通知を受ける)
 10. pointer(線を引く `startStroke`/`moveStroke`/`endStroke`、ギミックの配置 `tryPlace`、一筆でなぞって引くトンネルの `ui.tdrag`/`ui.tpath`(シミュレーション側は道に沿って運ぶ `tunStep`)、下書きの表示 `showDraft`)、スタンプ
-11. main loop(`frame`)
+11. main loop(`frame`。最後の1個のスローモーション `runSlow` は再生の速さだけを変える)
 
 デバッグ・テスト用に `window.__lab` からシミュレーション関数を触れる。テストが依存しているので消さないこと。
 
