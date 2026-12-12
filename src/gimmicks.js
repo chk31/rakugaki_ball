@@ -76,7 +76,7 @@ function vineGen(x,y){const seg=[];for(let k=0;k<VINE_B;k++){let a=Math.floor(k*
     if(dd>VINE_R)break;const c=clampPt(nx,ny);if(Math.abs(c[0]-nx)>1||Math.abs(c[1]-ny)>1)break;seg.push([px,py,nx,ny,Math.round(dd)]);px=nx;py=ny}}return seg}
 /* まわりを壊す共通の道具:at(x,y,太さ) がその点へのダメージ(0 なら届かない)。線は区切りの両端と真ん中、当たり判定のあるギミックは中心で見る。
    区切りごとに壊れるギミック(蔦)は自分の hurt で受ける。self は壊さない */
-function wreck(w,self,at){for(const q of w.pieces){if(q===self)continue;
+function wreck(w,self,at){for(const q of w.pieces){if(q===self||q.fix)continue;
   if(isLine(q)){for(let i=0;i<q.hp.length;i++){if(q.hp[i]<=0)continue;const a=q.pts[i],c=q.pts[i+1],v=Math.max(at(a[0],a[1],LR),at(c[0],c[1],LR),at((a[0]+c[0])/2,(a[1]+c[1])/2,LR));if(v>0)q.hp[i]-=v}}
   else{const g=GIM[q.kind];if(g&&g.hurt)g.hurt(w,q,at);else if(gimShapes(q).length){const v=at(q.x,q.y,12);if(v>0)q.hp-=v}}}}
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
@@ -114,7 +114,7 @@ const GIM={
   bumper:{name:'バンパー',desc:'当たった玉を強くはじく。はじいた玉1つにつき1回、その玉の点が置いた人に入る(やり直しゴールから打ち直した玉はもう一度)。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,BUMP_H*1.42+3]],
     shapes(p){const x=p.x,y=p.y,d=dirOf(p.a),h=BUMP_H,o={pid:p.id,bump:1},c=[[-h,-h],[h,-h],[h,h],[-h,h]].map(([u,v])=>[x+d[0]*u-d[1]*v,y+d[1]*u+d[0]*v]);return c.map((q,i)=>{const r=c[(i+1)%4];return S(q[0],q[1],r[0],r[1],3,o)})},
-    hit(w,b,p){if(!b.rock&&!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
+    hit(w,b,p){if(p.owner>=0&&!b.rock&&!b.bg.includes(p.id)){b.bg.push(p.id);w.tally[p.owner]+=b.val;w.ev.push({t:'score',p:p.owner,v:b.val,x:p.x,y:p.y-24})}},   // ×3ゲートの倍率も効く
     view({ol,p,add,mat,ghost,rz}){ // 台(角に金の鋲)と、白い輪・金の芯の頭。当たると頭が沈んで輪が広がり、芯が光る
       const b=add(M(boxGeo(2.4,.55,1.9),mat,ol));b.rotation.z=rz;
       if(!ghost){const c=Math.cos(rz),sn=Math.sin(rz);for(const[u,v]of[[-.82,-.82],[.82,-.82],[.82,.82],[-.82,.82]]){const k=add(M(dotGeo,gold));k.position.set(u*c-v*sn,u*sn+v*c,2.02);k.scale.setScalar(1.15)}}

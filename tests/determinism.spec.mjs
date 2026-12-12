@@ -1010,3 +1010,28 @@ test('送風機の風は、線やギミックの裏には届かない', async ({
   expect(r[0]).toBeLessThan(0);   // さえぎる物がなければ持ち上がる
   expect(r[1]).toBeGreaterThan(0);   // 線の裏では風が届かず、重力で落ちる
 });
+
+test('中央のステージギミック:盤面の真ん中に持ち主なし・耐久無限で置かれ、壊れず、点も入らない', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, o = {};
+    L.ui.rule.mid = 'bumper'; L.startMatch(2);
+    const m = L.world.pieces.find((p) => p.fix);
+    o.mid = m && [m.kind, m.owner, m.x];
+    const w = L.cloneWorld(L.world), q = w.pieces.find((p) => p.fix);
+    q.hp = -50; L.tick(w);   // どの道で減っても、ティックの終わりに元に戻って残る
+    o.alive = w.pieces.includes(q) && q.hp === 100;
+    const w2 = L.cloneWorld(L.world); L.addBall(w2, q.x, q.y - 40, 0, 0); for (let i = 0; i < 60; i++) L.tick(w2);
+    o.tally = w2.tally.slice(0, 2);   // 持ち主のないバンパーは、はじくだけ
+    const code = L.encode(L.world), back = L.decode(code).w.pieces.find((p) => p.fix);
+    o.code = back && [back.kind, back.owner, back.fix];
+    L.ui.rule.mid = 'rnd'; L.startMatch(2); o.rnd = L.world.pieces.filter((p) => p.fix).length;
+    L.ui.rule.mid = ''; L.startMatch(2); o.none = L.world.pieces.filter((p) => p.fix).length;
+    return o;
+  });
+  expect(r.mid).toEqual(['bumper', -1, 270]);
+  expect(r.alive).toBe(true);
+  expect(r.tally).toEqual([0, 0]);
+  expect(r.code).toEqual(['bumper', -1, 1]);
+  expect(r.rnd).toBe(1);
+  expect(r.none).toBe(0);
+});
