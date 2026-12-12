@@ -1797,7 +1797,7 @@ function fitPts(){const e=EXW()/10,a=[];for(const sx of[-1,1])for(const y of[-46
 function fit(){const r=view.getBoundingClientRect(),w=r.width,h=r.height;if(!w||!h)return;renderer.setSize(w,h,false);
   const narrow=w<=700,sh=$('win'),open=!sh.hidden,bot=$('bottom').offsetHeight+4;
   document.documentElement.style.setProperty('--bot',bot+'px');
-  const tp=$('top'),top=Math.max(narrow?54:8,tp.offsetHeight?tp.offsetHeight+18:8),right=open&&!narrow?sh.offsetWidth+24:0,ax0=10,ax1=w-right-10,ay0=top,ay1=h-bot,aw=Math.max(160,ax1-ax0),ah=Math.max(120,ay1-ay0),tx=(ax0+ax1)/2,ty=(ay0+ay1)/2;
+  const tp=$('top'),top=Math.max(narrow&&!document.body.classList.contains('rec')?54:8,tp.offsetHeight?tp.offsetHeight+18:8),right=open&&!narrow?sh.offsetWidth+24:0,ax0=10,ax1=w-right-10,ay0=top,ay1=h-bot,aw=Math.max(160,ax1-ax0),ah=Math.max(120,ay1-ay0),tx=(ax0+ax1)/2,ty=(ay0+ay1)/2;
   if(ui.view==='flat'){camera=orthoCam;const s=Math.min(aw/(62+EXW()/5),ah/92),hw=w/2/s,hh=h/2/s;Object.assign(orthoCam,{left:-hw,right:hw,top:hh,bottom:-hh});orthoCam.position.set(0,0,400);orthoCam.lookAt(0,0,0);orthoCam.setViewOffset(w,h,w/2-tx,h/2-ty,w,h);orthoCam.updateProjectionMatrix();return}
   camera=perspCam;perspCam.aspect=w/h;perspCam.clearViewOffset();
   const el=-22*Math.PI/180;let d=160,bb=null;
