@@ -469,12 +469,25 @@ const gcG=new THREE.Group();scene.add(gcG);let gcKey='';
 function syncGclose(){const gc=world.gc||[],k=gc.map((t,i)=>t>world.tick?i:'').join(',')+'|'+world.N;if(k===gcKey)return;gcKey=k;gcG.clear();
   gc.forEach((t,i)=>{if(!(t>world.tick)||i>=world.N)return;const gw=goalW(world.N),m=M(new THREE.BoxGeometry(gw/10-.4,1,1.2),toon('#6e6559'));m.position.set(X(goalX(world.N,i)+gw/2),Y(GOALY-4),1.4);gcG.add(m);
     const s=textSprite('✕','#ff5f6d');s.scale.set(3,1.5,1);s.position.set(X(goalX(world.N,i)+gw/2),Y(GOALY-4),3);s.renderOrder=9;s.material.depthTest=false;gcG.add(s)})}
-function syncBalls(){syncGclose();
+/* α を通った玉:宇宙のグラデーション(紺 → 紫 → 桃色の星雲と星。ゆっくり流れる)と、α の持ち主の色(その人のゴールの色)の太い縁取り。描画だけ */
+const spaceTex=(()=>{const c=document.createElement('canvas');c.width=256;c.height=128;const g=c.getContext('2d');const gr=g.createLinearGradient(0,0,0,128);
+  gr.addColorStop(0,'#0b1040');gr.addColorStop(.45,'#3b1f86');gr.addColorStop(.75,'#9a2f9c');gr.addColorStop(1,'#ff79c6');g.fillStyle=gr;g.fillRect(0,0,256,128);
+  for(const[x,y,r,cl]of[[60,50,40,'rgba(120,220,255,.35)'],[180,80,46,'rgba(255,120,220,.35)'],[250,30,30,'rgba(140,120,255,.4)'],[-6,30,30,'rgba(140,120,255,.4)']]){const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,cl);q.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=q;g.fillRect(0,0,256,128)}
+  let h=7;const rnd=()=>(h=(h*16807)%2147483647)/2147483647;g.fillStyle='#fff';for(let i=0;i<70;i++){const r=rnd()<.15?1.8:.9;g.globalAlpha=.5+rnd()*.5;g.beginPath();g.arc(rnd()*256,rnd()*128,r,0,7);g.fill()}g.globalAlpha=1;
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=THREE.RepeatWrapping;return t})();
+const spaceMat=new THREE.MeshBasicMaterial({map:spaceTex});
+const rimMats={},rimMat=(col,t)=>rimMats[col+t]||(rimMats[col+t]=(()=>{const m=olMat.clone();m.uniforms={t:{value:t},c:{value:new THREE.Color(col)}};return m})());
+const azOwner=b=>{const a=b.az|0;for(let i=0;i<NMAX;i++)if(a&(1<<i))return i;return-1};
+function syncBalls(){syncGclose();spaceTex.offset.x=performance.now()/1000*.06;
   const ids=new Set(world.balls.map(b=>b.id));
-  for(const[id,o]of ballObjs)if(!ids.has(id)){scene.remove(o.m);scene.remove(o.t);if(o.lab)scene.remove(o.lab);if(o.glow){scene.remove(o.glow);o.glow.material.dispose()}ballObjs.delete(id)}
+  for(const[id,o]of ballObjs)if(!ids.has(id)){if(o.halo){scene.remove(o.halo);o.halo.material.dispose()}scene.remove(o.m);scene.remove(o.t);if(o.lab)scene.remove(o.lab);if(o.glow){scene.remove(o.glow);o.glow.material.dispose()}ballObjs.delete(id)}
   for(const b of world.balls){let o=ballObjs.get(b.id);if(!o){const m=ballMesh();const t=new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffffff}));o={m,t,tr:[],val:1,lab:null};scene.add(m);scene.add(t);ballObjs.set(b.id,o)}
     o.m.position.set(X(b.x),Y(b.y),b.tun?.3:b.rock?rb(b)/10+.3:1.2);const hot=b.val>=FIRE_V&&!b.tun;o.m.material=b.rock?rockMat:b.proj?projMat:b.tun?tunMat:hot?fireMat:b.val>1?gold:b.boom?toon(b.boom>2?'#ff8a8a':'#ffd0d0'):ballMat;o.m.scale.setScalar(b.rock?rb(b)/BR:b.proj?1.25:1);if(b.rock)o.m.rotation.set(b.y/20,b.x/20,0);
     if(b.val!==o.val){o.val=b.val;if(o.lab)scene.remove(o.lab);o.lab=null;if(b.val>1){o.lab=textSprite('×'+b.val,'#ffd23f');o.lab.scale.set(2.4,1.2,1);o.lab.renderOrder=9;o.lab.material.depthTest=false;scene.add(o.lab)}}
+    {const az=b.rock||b.proj||b.tun?-1:azOwner(b);if(az>=0)o.m.material=spaceMat;   // α を通った玉は宇宙の模様
+      if(az!==(o.az??-1)){o.az=az;if(o.rim){o.m.remove(o.rim);o.m.remove(o.rim2);o.rim=o.rim2=null}if(o.halo){scene.remove(o.halo);o.halo.material.dispose();o.halo=null}
+        if(az>=0){o.rim=new THREE.Mesh(sphGeo,rimMat(PC[az],.36));o.rim2=new THREE.Mesh(sphGeo,rimMat('#1d2550',.48));o.m.add(o.rim);o.m.add(o.rim2);o.halo=pSpr(haloTex,PC[az],.8);o.halo.renderOrder=5;scene.add(o.halo)}}
+      if(o.halo){const k=performance.now()/1000;o.halo.position.set(X(b.x),Y(b.y),1.2);const sc=3.4+Math.sin(k*7)*.4;o.halo.scale.set(sc,sc,1)}}   // 縁取りの外にゆらぐ輪(ゴールの色)
     if(hot&&!o.glow){o.glow=fireSpr(.95);scene.add(o.glow)}else if(!hot&&o.glow){scene.remove(o.glow);o.glow.material.dispose();o.glow=null}
     {const tc=b.proj?'#ff7a3d':hot?'#ff7a1a':'#ffffff';if(o.tc!==tc){o.tc=tc;o.t.material.color.set(tc)}if(b.proj&&live&&Math.random()<.45)sparks(b.x,b.y,Math.random()<.5?'#ffd23f':'#ff7a3d',1,5,1.6)}   // 大砲の弾は火花を散らして飛ぶ
     if(o.lab)o.lab.position.set(X(b.x),Y(b.y)+1.6,DEP+1.5);
