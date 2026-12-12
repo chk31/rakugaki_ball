@@ -139,10 +139,8 @@
           <div class="seg" id="hCpuSeg"><button data-v="0">なし</button><button data-v="1">1人</button><button data-v="2">2人</button><button data-v="3">3人</button><button data-v="4">4人</button><button data-v="5">5人</button></div>
           <div class="seg" id="hLvSeg"><button data-v="0">よわい</button><button data-v="1">ふつう</button><button data-v="2">つよい</button></div>
           <div class="seg" id="hTySeg"><button data-v="0">バランス</button><button data-v="1">せめ</button><button data-v="2">じゃま</button><button data-v="3">いろいろ</button></div>
-          <div class="sub">置く順(1回目の落下のあとは逆の順)</div>
+          <div class="sub">置く順(ゴールも左からこの順。1回目の落下のあとは逆の順)</div>
           <div class="ordBox" id="hOrd"></div>
-          <div class="sub">ゴールの並び</div>
-          <div class="ordBox" id="hGo"></div>
           <label class="sw"><input type="checkbox" id="hSimG" checked><i></i>ギミックは同時に置く</label>
           <details class="rules"><summary>詳細ルール</summary><div class="rbody" id="hRule"></div></details>
           <div class="balls"><span>落とす玉の数</span><label>1回目<select id="hB1"></select></label><label>2回目<select id="hB2"></select></label></div>
@@ -160,7 +158,7 @@
         <div data-h="lobby" hidden>
           <div class="lobbyHead"><span>部屋 <b id="lCode"></b></span><span id="lCount"></span></div>
           <ul class="plist" id="lList"></ul>
-          <div id="lBalls"><div class="sub">CPU(空いている席に入る。ホストの端末が考えます)</div><div class="seg" id="lCpuSeg"></div><div class="seg" id="lLvSeg"><button data-v="0">よわい</button><button data-v="1">ふつう</button><button data-v="2">つよい</button></div><div class="seg" id="lTySeg"><button data-v="0">バランス</button><button data-v="1">せめ</button><button data-v="2">じゃま</button><button data-v="3">いろいろ</button></div><details class="rules"><summary>詳細ルール</summary><div class="rbody" id="lRule"></div></details><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div><div class="sub">置く順(1回目の落下のあとは逆の順)</div><div class="ordBox" id="lOrd"></div><div class="sub">ゴールの並び</div><div class="ordBox" id="lGo"></div></div>
+          <div id="lBalls"><div class="sub">CPU(空いている席に入る。ホストの端末が考えます)</div><div class="seg" id="lCpuSeg"></div><div class="seg" id="lLvSeg"><button data-v="0">よわい</button><button data-v="1">ふつう</button><button data-v="2">つよい</button></div><div class="seg" id="lTySeg"><button data-v="0">バランス</button><button data-v="1">せめ</button><button data-v="2">じゃま</button><button data-v="3">いろいろ</button></div><details class="rules"><summary>詳細ルール</summary><div class="rbody" id="lRule"></div></details><div class="balls"><span>落とす玉の数</span><label>1回目<select id="lB1"></select></label><label>2回目<select id="lB2"></select></label></div><div class="sub">置く順(ゴールも左からこの順。1回目の落下のあとは逆の順)</div><div class="ordBox" id="lOrd"></div></div>
           <button class="btn y big wide" id="lStart">開始する</button>
           <p class="note" id="lMsg"></p>
           <button class="btn wide" id="lLeave">抜ける</button>

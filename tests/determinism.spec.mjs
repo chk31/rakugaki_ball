@@ -527,7 +527,7 @@ test('置く順の指定:オフラインは席の並び、1回目の落下のあ
   expect(r[5]).toBeNull();
 });
 
-test('ゴールの並び:左から何番目のゴールが誰のものかを変えられる。席の順のままならハッシュは前と同じ。盤面コードにも残る', async ({ page }) => {
+test('ゴールの並び:左から何番目のゴールが誰のものか。試合では置く順と同じ並び。席の順のままならハッシュは前と同じ。盤面コードにも残る', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, out = [];
     const w = L.newWorld(3), h0 = L.hashOf(w);
@@ -539,13 +539,16 @@ test('ゴールの並び:左から何番目のゴールが誰のものかを変�
     out.push(w.tally.slice(0, 3));
     const w2 = L.decode(L.encode(w, [0, 1])).w;
     out.push(w2.go, L.decode(L.encode(L.newWorld(3), [0, 1])).w.go === undefined);
-    // 試合:オフラインで指定した並び
-    L.ui.cpuN = 0; L.ui.ordRnd = true; L.ui.gordRnd = false; L.ui.gord = [1, 2, 0]; L.showHome(null); L.startMatch(3);
+    // 試合:ゴールは置く順と同じ並び(左から1番目に置く人)
+    L.ui.cpuN = 0; L.ui.ordRnd = false; L.ui.ord = [1, 2, 0]; L.showHome(null); L.startMatch(3);
     out.push(L.world.go, [0, 1, 2].map((s) => L.gOwn(L.world, s)));
-    L.ui.gord = [0, 1, 2]; L.startMatch(3); out.push(L.world.go === undefined);
-    // オンライン:ネットの番号の並び → 席
-    L.startMatch(0, { N: 3, seed: 5, wseed: 1, gap: 18, net: 1, me: 0, ord: 77, go: [2, 0, 1], names: ['a', 'b', 'c'] });
-    out.push(JSON.stringify(L.world.go) === JSON.stringify([2, 0, 1].map((id) => L.match.seat[id])));
+    L.ui.ord = [0, 1, 2]; L.startMatch(3); out.push(L.world.go === undefined);
+    // オンライン:置く順(ネットの番号の並び → 席)と同じ
+    L.startMatch(0, { N: 3, seed: 5, wseed: 1, gap: 18, net: 1, me: 0, ord: 77, po: [2, 0, 1], names: ['a', 'b', 'c'] });
+    out.push(JSON.stringify(L.world.go || [0, 1, 2]) === JSON.stringify([2, 0, 1].map((id) => L.match.seat[id])));
+    // ランダムな順でも、ゴールは置く順と同じ
+    L.exitMatch(); L.ui.ordRnd = true; L.showHome(null); L.startMatch(3);
+    out.push(JSON.stringify(L.world.go || [0, 1, 2]) === JSON.stringify(L.phaseOrder(0)));
     return out;
   });
   expect(r[0]).toBe(true);
@@ -557,6 +560,7 @@ test('ゴールの並び:左から何番目のゴールが誰のものかを変�
   expect(r[5]).toEqual([1, 2, 0]);
   expect(r[6]).toBe(true);
   expect(r[7]).toBe(true);
+  expect(r[8]).toBe(true);
 });
 
 test('バンパー:やり直しゴールから打ち直した玉は、同じバンパーでもう一度点が入る(打ち直す前は1回だけ)', async ({ page }) => {
