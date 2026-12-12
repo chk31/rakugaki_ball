@@ -268,8 +268,8 @@ const GIM={
       if(d2>=BH_R*BH_R){if(b.bhp===p.id)b.bhp=0;return false}
       if((b.bh|0)>=BH_MAX)return false;   // 吸い込まれる回数を使い切った玉は、もう引き寄せない(中心にたまって動けなくならないように)
       b.bht=b.bhp===p.id?(b.bht|0)+1:1;b.bhp=p.id;const d=Math.sqrt(d2);
-      if(d<BH_CORE||b.bht>=BH_STAY){const nx=Math.round(goalMid(w,p.owner));w.ev.push({t:'hole',x:p.x,y:p.y,nx,ny:RAILY,p:p.owner});   // 中心に来たか、引力圏に長くいたら吸い込む(線に引っかかって止まらないように)
-        b.x=nx;b.y=RAILY;b.vx=0;b.vy=RS.drop;b.bh=(b.bh|0)+1;b.bhp=0;b.bht=0;b.hs=b.age;b.pt=[];b.ct=[];
+      if(d<BH_CORE||b.bht>=BH_STAY){const o=dropOver(w,p.owner,b.id,(b.bh|0)+100),nx=o[0];w.ev.push({t:'hole',x:p.x,y:p.y,nx,ny:o[1],p:p.owner});   // 中心に来たか、引力圏に長くいたら吸い込む(線に引っかかって止まらないように)
+        b.x=nx;b.y=o[1];b.vx=o[2];b.vy=RS.drop;b.bh=(b.bh|0)+1;b.bhp=0;b.bht=0;b.hs=b.age;b.pt=[];b.ct=[];
         if(++p.st.n>=BH_BOOM&&p.hp>0){p.hp=0;wreck(w,p,(qx,qy,m)=>{const ex=qx-p.x,ey=qy-p.y;return Math.sqrt(ex*ex+ey*ey)-m<=BH_R?999:0});   // 吸い込みすぎて爆発:引力圏の中の線とギミックを壊し、玉を外へ飛ばす
           for(const o of w.balls){if(o===b||o.dead||!free(o))continue;const ox=o.x-p.x,oy=o.y-p.y,od=Math.sqrt(ox*ox+oy*oy);if(od<BH_R&&od>1e-9){o.vx+=ox/od*RS.boomV;o.vy+=oy/od*RS.boomV}}
           w.ev.push({t:'bhBoom',x:p.x,y:p.y})}
@@ -281,7 +281,7 @@ const GIM={
       const disk=add(new THREE.Mesh(new THREE.TorusGeometry(2.3,.32,8,40),ghost?base:toon(p.owner>=0?PC[p.owner]:'#7b5cff')));disk.position.z=.8;
       const arms=[];for(let i=0;i<3;i++){const a=add(new THREE.Mesh(new THREE.TorusGeometry(3.6+i*1.6,.08,4,40,Math.PI*.7),ghost?base:new THREE.MeshBasicMaterial({color:'#b9a6ff',transparent:true,opacity:.6})));a.position.z=.3;arms.push(a)}
       return()=>{const t=performance.now()/1000,f=(p.st.n|0)/BH_BOOM;disk.rotation.z=t*3*(1+f*2);arms.forEach((a,i)=>{a.rotation.z=-t*(1.6-i*.35)+i*2});const s=1+f*.7+(f>.8?Math.sin(t*20)*.08:0);core.scale.set(s,s,.35*s)}},   // 吸い込んだ数が爆発に近づくほど中心が膨らみ、震える
-    fx:{hole(e){boom(e.x,e.y);floaty(e.nx,e.ny+24,'↓','#7b5cff');SFX.play('tunIn',{x:e.x})},bhBoom(e){for(let i=0;i<6;i++)boom(e.x+(Math.random()-.5)*160,e.y+(Math.random()-.5)*160);debris(e.x,e.y,'#7b5cff',30);floaty(e.x,e.y-30,'ドカーン!','#7b5cff');SFX.play('boom',{x:e.x})}},
+    fx:{hole(e){implode(e.x,e.y,'#7b5cff');halo(e.nx,e.ny,'#b9a6ff',3,.4);SFX.play('tunIn',{x:e.x})},bhBoom(e){implode(e.x,e.y,'#7b5cff',1.8);boom(e.x,e.y);debris(e.x,e.y,'#7b5cff',14);floaty(e.x,e.y-30,'ドカーン!','#7b5cff');SFX.play('boom',{x:e.x})}},
     icon:(c,st)=>`<circle cx="20" cy="20" r="15" fill="#7b5cff" opacity=".25"/><path d="M20 6 A14 14 0 0 1 34 20" stroke="${c}" stroke-width="3" fill="none"/><path d="M20 34 A14 14 0 0 1 6 20" stroke="${c}" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="8" fill="#140f2a" ${st}/>`},
 
   /* コイン(ステージギミック):試合の始めに盤面が置く。最初に触れた玉の点に COIN_V を足して消える。当たり判定なし */
@@ -426,7 +426,7 @@ const GIM={
     shapes:p=>[C(p.x,p.y,BTN_R,{pid:p.id})],
     hit(w,b,p){if(p.st.used)return;p.st.used=1;p.hp=0;const n=UFO_MIN+Math.min(UFO_MAX-UFO_MIN,Math.floor(rng(w.seed,p.id,b.id,77)*(UFO_MAX-UFO_MIN+1)));
       const s=gSlot(w,p.owner),x0=goalX(w.N,s)+BR+3,gw=goalW(w.N)-2*BR-6;
-      for(let k=0;k<n;k++){const q=addBall(w,Math.round(x0+rng(w.seed,p.id,k,78)*gw),DIVY-24-(k%3)*20,0,RS.drop);q.hs=0}
+      for(let k=0;k<n;k++){let q;if(w.lnc){const o=dropOver(w,p.owner,p.id,k);q=addBall(w,o[0],o[1]-(k%3)*8,o[2],RS.drop)}else q=addBall(w,Math.round(x0+rng(w.seed,p.id,k,78)*gw),DIVY-24-(k%3)*20,0,RS.drop);q.hs=0}   // 首振りと釘の盤面では盤面の上から(釘で散らばる)
       w.ev.push({t:'ufo',x:p.x,y:p.y,n,gx:goalX(w.N,s)+goalW(w.N)/2,p:p.owner})},
     view({ol,p,add,mat,ghost}){ // 空飛ぶ円盤の形のボタン(ドームと、まわりの光)
       const piv=add(new THREE.Group());piv.position.z=1.3;
@@ -531,6 +531,12 @@ const fanBlocked=(b,p,d,sh)=>{if(!sh)return false;const rx=b.x-p.x,ry=b.y-p.y,v=
 // 描画用:風が中心の線上でどこまで届くか(px)
 function fanReach(p){if(typeof world==='undefined'||!world.pieces.includes(p))return FAN_L;const d=dirOf(p.a),sh=lineShapes(world.pieces).concat(...world.pieces.filter(q=>!isLine(q)).map(gimShapes)),sx=p.x+d[0]*FAN_R,sy=p.y+d[1]*FAN_R;
   for(let u=FAN_R+8;u<=FAN_L;u+=8)if(occluded(sh,sx,sy,p.x+d[0]*u,p.y+d[1]*u,p.id))return Math.max(FAN_R+4,u-8);return FAN_L}
+/* ブラックホール・UFO の玉を、置いた人のゴールの上あたりから落とし直す位置と横の速さ [x,y,vx]。
+   首振りと釘の盤面(w.lnc)では、盤面のいちばん上(釘の上)の、ゴールの幅の1.5倍の範囲のどこかから、横向きの速さもばらけて落とす(行き先にランダムさを出す)。
+   それ以外(前のレール)は前と同じく、ゴールの真ん中の真上からまっすぐ落とす */
+function dropOver(w,seat,a,b){const s=gSlot(w,seat),gw=goalW(w.N),cx=goalX(w.N,s)+gw/2;
+  if(!w.lnc)return[Math.round(cx),RAILY,0];
+  const x=Math.round(Math.max(BR+4,Math.min(W-BR-4,cx+(rng(w.seed,a,b,81)-.5)*gw*1.5)));return[x,38,(rng(w.seed,a,b,82)*2-1)*RS.inherit*1.4]}
 const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*d[1]+ry*d[0];return u>0&&u<L&&v<hw&&v>-hw};
 // ギミックの共通の入口(定義にないフックは何もしない)
 const gReady=p=>{const g=GIM[p.kind];return!g||!g.ready||g.ready(p)};

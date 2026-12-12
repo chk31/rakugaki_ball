@@ -589,7 +589,7 @@ function puffs(x,y,dx,dy,n){for(let i=0;i<n&&pfx.length<PFX_MAX;i++){const v=4+M
   pfx.push({s,t:0,d:.55+Math.random()*.35,vx:dx*v+(Math.random()-.5)*4,vy:dy*v+(Math.random()-.5)*4,grav:3,drag:.86,spin:(Math.random()-.5)*2,s0:1.8,s1:4.6+Math.random()*1.6,op:.95,ease:1})}}
 function runPfx(dt){for(let i=pfx.length-1;i>=0;i--){const f=pfx[i];if(f.delay>0){f.delay-=dt;f.s.visible=false;continue}f.s.visible=true;f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.s);f.s.material.dispose();pfx.splice(i,1);continue}
   if(f.drag){const m=Math.pow(f.drag,dt*60);f.vx*=m;f.vy*=m}f.vy+=(f.grav||0)*dt;f.s.position.x+=f.vx*dt;f.s.position.y+=f.vy*dt;
-  const e=f.ease?1-(1-k)**3:k,sc=f.s0+(f.s1-f.s0)*e;f.s.scale.set(sc,sc,1);f.s.material.opacity=(f.op??1)*(f.late?(k<.75?1:1-(k-.75)/.25):k<.6?1:1-(k-.6)/.4);if(f.spin)f.s.material.rotation+=f.spin*dt;
+  const e=f.ease?1-(1-k)**3:f.ein?k*k:k,sc=f.s0+(f.s1-f.s0)*e;f.s.scale.set(sc,sc,1);f.s.material.opacity=(f.op??1)*(f.late?(k<.75?1:1-(k-.75)/.25):k<.6?1:1-(k-.6)/.4);if(f.spin)f.s.material.rotation+=f.spin*dt;
   if(f.cs){const c=f.cs,u=Math.min(.999,k*1.15)*(c.length-1),j=Math.floor(u);f.s.material.color.copy(c[j]).lerp(c[j+1],u-j)}}}   // 色を順に移す(火の玉:黄 → 橙 → 赤 → 煙の灰)
 /* 線を引くときのインク:ペン先ににじむしみ(inkTex)と、速く引いたときに飛ぶしぶき(dotTex)。描画だけ */
 const inkTex=mkTex(g=>{const gr=g.createRadialGradient(64,64,6,64,64,46);gr.addColorStop(0,'#fff');gr.addColorStop(.75,'#f4f4f4');gr.addColorStop(1,'#cfcfcf');g.fillStyle=gr;
@@ -622,6 +622,13 @@ function boom(x,y){const R=RS.boomR/10,z=DEP+2;
   sparks(x,y,'#ffb02e',12,R*3.4,z+.5);sparks(x,y,'#fff3a0',6,R*2.2,z+.5);debris(x,y,'#3a3550',juice?6:3);
   {const sc=pSpr(scorchTex,'#ffffff',.9);sc.position.set(X(x),Y(y),DEP+.3);sc.material.rotation=Math.random()*6;sc.renderOrder=2;scene.add(sc);pfx.push({s:sc,t:0,d:2.4,vx:0,vy:0,s0:R*1.5,s1:R*1.8,op:.8,late:1})}   // 焦げ跡:ゆっくり消える
   addShake(SHK.norm*1.4,false)}
+/* 吸い込み(ブラックホール):紫の輪が中心へ縮み、粒が渦を巻いて中心へ吸い込まれ、最後に小さく光る。描画だけ。k は大きさの倍率 */
+function implode(x,y,col,k){k=k||1;const z=DEP+1.4;
+  if(pfx.length<PFX_MAX){const h=pSpr(haloTex,col,.9);h.position.set(X(x),Y(y),z);scene.add(h);pfx.push({s:h,t:0,d:.55,vx:0,vy:0,s0:10*k,s1:.6,ein:1})}
+  const n=juice?12:6;for(let i=0;i<n&&pfx.length<PFX_MAX;i++){const a=i/n*Math.PI*2+Math.random()*.4,r=(4.5+Math.random()*3)*k,d=.42+Math.random()*.18,s=pSpr(dotTex,i%2?col:'#e6dcff',.95);
+    s.position.set(X(x)+Math.cos(a)*r,Y(y)+Math.sin(a)*r,z);scene.add(s);   // 中心へ向かいながら少し横へずれる(渦)
+    pfx.push({s,t:0,d,vx:(-Math.cos(a)-Math.sin(a)*.5)*r/d,vy:(-Math.sin(a)+Math.cos(a)*.5)*r/d,s0:1.6*k,s1:.25,ein:1})}
+  if(pfx.length<PFX_MAX){const f=pSpr(dotTex,'#ffffff',.9);f.position.set(X(x),Y(y),z+.2);scene.add(f);pfx.push({s:f,t:0,d:.25,delay:.45,vx:0,vy:0,s0:2.6*k,s1:.2})}}
 function floaty(x,y,txt,col,small){const v=new THREE.Vector3(X(x),Y(y),DEP+1).project(camera);const r=view.getBoundingClientRect();const el=document.createElement('div');el.className='floaty';if(small)el.style.fontSize='16px';el.textContent=txt;el.style.color=col;el.style.left=((v.x+1)/2*r.width)+'px';el.style.top=((1-v.y)/2*r.height)+'px';view.parentElement.appendChild(el);const t0=performance.now();const an=()=>{const k=(performance.now()-t0)/900;if(k>=1){el.remove();return}el.style.transform=`translate(-50%,${-50-k*120}%)`;el.style.opacity=String(1-k*k);requestAnimationFrame(an)};an()}
 function runFx(dt){for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.o);fx.splice(i,1);continue}
   if(f.k==='boom'){const s=1+k*9;f.o.scale.set(s,s,1);f.o.material.opacity=1-k;f.o.material.rotation=k*2}
@@ -1307,7 +1314,7 @@ const trophy=(()=>{let R=null,sc,cam,g,band,plinth,glint,t0=0,ang=0,lastT=0,raf=
     const prof=[[0,.35],[.68,.46],[.86,.95],[.92,1.45],[1.02,1.5],[1.07,1.46],[.98,.92],[.8,.38],[.45,.04],[0,0]].reverse().map(p=>new THREE.Vector2(p[0],p[1]));   // 下から上へ(外側の面が表になる向き)
     const cup=M(new THREE.LatheGeometry(prof,40),gold);cup.position.y=-.05;g.add(cup);
     band=new THREE.Mesh(new THREE.TorusGeometry(.95,.09,10,40),toon('#ff4d6d'));band.rotation.x=Math.PI/2;band.position.y=.95;g.add(band);
-    for(const s of[-1,1]){const h=M(new THREE.TorusGeometry(.36,.085,10,24,Math.PI*1.25),gold);h.position.set(s*1.0,.95,0);h.rotation.z=s>0?-Math.PI*.62:Math.PI*.38+Math.PI;g.add(h)}
+    for(const s of[-1,1]){const h=M(new THREE.TorusGeometry(.34,.09,12,32),gold);h.position.set(s*1.08,.92,0);h.scale.set(1,1.25,1);g.add(h)}   // 取っ手:完全な輪をカップに半分めり込ませる(弧だと向きによって欠けて見える)
     const knob=M(new THREE.SphereGeometry(.2,16,12),gold2);knob.position.y=-.12;g.add(knob);
     const stem=M(new THREE.CylinderGeometry(.13,.2,.5,16),gold);stem.position.y=-.42;g.add(stem);
     const base=M(new THREE.CylinderGeometry(.55,.68,.2,28),gold);base.position.y=-.72;g.add(base);
@@ -1829,10 +1836,10 @@ let last=performance.now(),chipT=0;
 const LIVE_MAX=240,LIVE_FX=8;
 /* 最後の1個のスローモーション(描画だけ。再生の速さを変えるだけで結果は変わらない):
    試合の落下で、もう落とす玉がなく、残りの玉が1個だけで、それがゴールの近くまで下りてきたら、再生を SLOW_R 倍に落とし、玉のまわり以外を暗くする */
-const SLOW_R=.22,slow={k:0,hold:0,shown:false};
+const SLOW_R=.35,slow={k:0,hold:0,shown:false};
 function slowWant(){if(!live||!match||!match.dropping||live.q.length||world.balls.length!==1)return null;const b=world.balls[0];
-  if(b.dead||b.held||b.tun||b.vy<=0||b.y<GOALY-130||b.y>GOALY+10)return null;for(const p of world.pieces){const g=GIM[p.kind];if(g&&g.busy&&g.busy(p))return null}return b}
-function runSlow(raw){const b=slowWant();if(b){if(slow.hold<=0&&slow.k<.05)SFX.play('slow',{x:b.x});slow.hold=.25}else slow.hold-=raw;const tg=slow.hold>0?1:0;slow.k+=(tg-slow.k)*Math.min(1,raw*(tg?9:6));if(slow.k<.005)slow.k=0;
+  if(b.dead||b.held||b.tun||b.vy<=0||b.y<GOALY-70||b.y>GOALY+10)return null;for(const p of world.pieces){const g=GIM[p.kind];if(g&&g.busy&&g.busy(p))return null}return b}
+function runSlow(raw){const b=slowWant();if(b){if(slow.hold<=0&&slow.k<.05)SFX.play('slow',{x:b.x});slow.hold=.1}else slow.hold-=raw;const tg=slow.hold>0?1:0;slow.k+=(tg-slow.k)*Math.min(1,raw*(tg?10:9));if(slow.k<.005)slow.k=0;
   const el=$('slowfx'),on=slow.k>.02;if(on!==slow.shown){slow.shown=on;el.hidden=!on}if(!on)return;el.style.opacity=String(Math.min(1,slow.k*1.2));
   if(b){const o=ballObjs.get(b.id);const v=(o&&o.m?o.m.position.clone():new THREE.Vector3(X(b.x),Y(b.y),DEP)).project(camera),r=view.getBoundingClientRect();el.style.setProperty('--x',((v.x+1)/2*r.width)+'px');el.style.setProperty('--y',((1-v.y)/2*r.height)+'px')}}
 function frame(t){
@@ -1865,5 +1872,5 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={goalX:(N,i)=>goalX(N,i),TUTS,tutWorld,boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={implodeFx:(x,y)=>implode(x,y,"#7b5cff"),goalX:(N,i)=>goalX(N,i),TUTS,tutWorld,boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 {const q=new URLSearchParams(location.search);if(q.get('rec'))document.body.classList.add('rec');start({});if(q.get('tut'))loadTut(q.get('tut'))}   // ?tut=id でチュートリアル盤面、&rec=1 で録画用(操作を隠す)

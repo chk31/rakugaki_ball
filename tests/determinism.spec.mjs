@@ -1077,3 +1077,18 @@ test('チュートリアル盤面:どの盤面も部品が全部置け、?tut=id
   expect(r[0]).toEqual(['bumper', 'bumper', 'bumper']);
   expect(r[1]).toBe(false);
 });
+
+test('ブラックホール・UFO の玉:首振りと釘の盤面では盤面の上のばらけた位置から落とし直す(前のレールの盤面は前のまま)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab;
+    const bh = (lnc) => { const w = L.newWorld(2); if (lnc) w.lnc = 1; L.put(w, L.makePiece(w, 'hole', 0, 270, 420, 1)); const xs = [];
+      for (let i = 0; i < 6; i++) { L.addBall(w, 270, 420, 0, 0); L.tick(w); for (const e of w.ev) if (e.t === 'hole') xs.push([e.nx, e.ny]); w.ev.length = 0; } return xs; };
+    const ufo = (lnc) => { const w = L.newWorld(2); if (lnc) w.lnc = 1; L.put(w, L.makePiece(w, 'ufo', 0, 270, 420, 0)); L.addBall(w, 270, 398, 0, 200); for (let i = 0; i < 3; i++) L.tick(w); return w.balls.filter((b) => b.y < 200).map((b) => Math.round(b.vx)); };
+    return { a: bh(true), b: bh(false), u1: ufo(true), u0: ufo(false) };
+  });
+  expect(new Set(r.a.map((q) => q[0])).size).toBeGreaterThan(2);   // 首振り:落とし直す位置がばらける
+  expect(r.a.every((q) => q[1] < 50)).toBe(true);                    // 釘の上から
+  expect(new Set(r.b.map((q) => q[0])).size).toBe(1);                // 前のレール:ゴールの真ん中の真上
+  expect(r.u1.length).toBeGreaterThanOrEqual(5);                     // UFO の玉も盤面の上から
+  expect(r.u0.length).toBe(0);                                       // 前のレールはゴールのすぐ上から
+});
