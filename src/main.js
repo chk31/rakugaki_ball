@@ -508,6 +508,20 @@ function puffs(x,y,dx,dy,n){for(let i=0;i<n&&pfx.length<PFX_MAX;i++){const v=4+M
 function runPfx(dt){for(let i=pfx.length-1;i>=0;i--){const f=pfx[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.s);f.s.material.dispose();pfx.splice(i,1);continue}
   if(f.drag){const m=Math.pow(f.drag,dt*60);f.vx*=m;f.vy*=m}f.vy+=(f.grav||0)*dt;f.s.position.x+=f.vx*dt;f.s.position.y+=f.vy*dt;
   const e=f.ease?1-(1-k)**3:k,sc=f.s0+(f.s1-f.s0)*e;f.s.scale.set(sc,sc,1);f.s.material.opacity=(f.op??1)*(k<.6?1:1-(k-.6)/.4);if(f.spin)f.s.material.rotation+=f.spin*dt}}
+/* 線を引くときのインク:ペン先ににじむしみ(inkTex)と、速く引いたときに飛ぶしぶき(dotTex)。描画だけ */
+const inkTex=mkTex(g=>{const gr=g.createRadialGradient(64,64,6,64,64,46);gr.addColorStop(0,'#fff');gr.addColorStop(.75,'#f4f4f4');gr.addColorStop(1,'#cfcfcf');g.fillStyle=gr;
+  g.beginPath();for(let i=0;i<=24;i++){const a=i/24*Math.PI*2,r=34+Math.sin(i*2.7)*5+Math.cos(i*1.3)*4;g.lineTo(64+Math.cos(a)*r,64+Math.sin(a)*r)}g.closePath();g.fill();
+  for(const[x,y,r]of[[108,40,7],[22,92,6],[100,104,5],[30,28,4],[116,74,3]]){g.beginPath();g.arc(x,y,r,0,7);g.fill()}});
+const dotTex=mkTex(g=>{g.fillStyle='#fff';g.beginPath();g.arc(64,64,40,0,7);g.fill()});
+const inkSt={x:0,y:0,t:0,acc:0};
+function inkAt(x,y,col,big){if(pfx.length>=PFX_MAX)return;const s=pSpr(inkTex,col,.9);s.position.set(X(x),Y(y),DEP+.5);s.material.rotation=Math.random()*6;s.renderOrder=3;scene.add(s);
+  pfx.push({s,t:0,d:big?.9:.7,vx:0,vy:0,s0:big?2:1.5,s1:(big?4.6:3.1)+Math.random()*.7,op:.8,ease:1})}
+function inkDrops(x,y,col,dx,dy,n){if(!juice)return;for(let i=0;i<n&&pfx.length<PFX_MAX;i++){const v=6+Math.random()*10,s=pSpr(dotTex,col,.95),a=(Math.random()-.5)*2.2;s.position.set(X(x),Y(y),DEP+.6);s.renderOrder=3;scene.add(s);
+  const c=Math.cos(a),sn=Math.sin(a);pfx.push({s,t:0,d:.3+Math.random()*.2,vx:(dx*c-dy*sn)*v,vy:(dx*sn+dy*c)*v,drag:.82,s0:.8+Math.random()*.4,s1:.3,op:.95})}}
+// なぞった道のりごとに、しみ・しぶき・紙のこすれる音を出す(速さ 0〜1 で強さが変わる)
+function inkTrail(x,y,col){const now=performance.now(),dx=x-inkSt.x,dy=y-inkSt.y,d=Math.sqrt(dx*dx+dy*dy),dt=Math.max(8,now-inkSt.t);if(d<1)return;
+  const v=Math.min(1,d/dt/1.6);inkSt.x=x;inkSt.y=y;inkSt.t=now;inkSt.acc+=d;SFX.rub(.25+.75*v);
+  if(inkSt.acc>=14){inkSt.acc=0;inkAt(x,y,col);SFX.play('scratch',{x,v});if(v>.45&&Math.random()<v)inkDrops(x,y,col,dx/d,-dy/d,1+Math.floor(Math.random()*2*v))}}
 function floaty(x,y,txt,col,small){const v=new THREE.Vector3(X(x),Y(y),DEP+1).project(camera);const r=view.getBoundingClientRect();const el=document.createElement('div');el.className='floaty';if(small)el.style.fontSize='16px';el.textContent=txt;el.style.color=col;el.style.left=((v.x+1)/2*r.width)+'px';el.style.top=((1-v.y)/2*r.height)+'px';view.parentElement.appendChild(el);const t0=performance.now();const an=()=>{const k=(performance.now()-t0)/900;if(k>=1){el.remove();return}el.style.transform=`translate(-50%,${-50-k*120}%)`;el.style.opacity=String(1-k*k);requestAnimationFrame(an)};an()}
 function runFx(dt){for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.o);fx.splice(i,1);continue}
   if(f.k==='boom'){const s=1+k*9;f.o.scale.set(s,s,1);f.o.material.opacity=1-k;f.o.material.rotation=k*2}
@@ -1485,17 +1499,19 @@ function tryPlace(x,y){if(live){setStatus('玉が落ち終わるまで置けま�
 const placing=()=>(ui.tool==='pen'||!!GIM[ui.tool])&&(!match||myTurn());
 /* 線を引く:押してからなぞった跡を SEGL ごとの点にする。試合では1回に引ける長さ(インク)まで。ラボではなぞり終えたらすぐ置く */
 const strokeLim=()=>match?Math.max(0,RS.ink-draftLen()):STROKE_MAX;
-function startStroke(q){const[x,y]=clampPt(q.x,q.y);ui.stroke=strokeNew(x,y);ui.stroke.full=false;ui.stroke.bad='';draftKey=''}
+function startStroke(q){const[x,y]=clampPt(q.x,q.y);ui.stroke=strokeNew(x,y);ui.stroke.full=false;ui.stroke.bad='';draftKey='';
+  Object.assign(inkSt,{x,y,t:performance.now(),acc:0});inkAt(x,y,PC[ui.owner],true);SFX.play('penDown',{x})}
 function moveStroke(q){const s=ui.stroke;if(s.stop)return;const[x,y]=clampPt(q.x,q.y),n=s.pts.length;
   if(strokeAdd(s,x,y,strokeLim())&&!s.full){s.full=true;setStatus(match?'インクがなくなりました':'1本の線はここまでです',true)}
   if(s.pts.length!==n){s.bad=s.pts.length>1?validate(world,makeLine({nextId:-1},s.pts,ui.owner)):'';
-    if(s.bad&&n>1&&stopAt(s,n,pts=>validate(world,makeLine({nextId:-1},pts,ui.owner))))s.bad='';draftKey=''}}
+    if(s.bad&&n>1&&stopAt(s,n,pts=>validate(world,makeLine({nextId:-1},pts,ui.owner))))s.bad='';draftKey=''}
+  if(!s.stop&&!s.full)inkTrail(x,y,s.bad?'#9aa0b5':PC[ui.owner])}   // インクのしみと紙のこすれる音(描画だけ。置けない所は灰色)
 /* なぞっている途中で置けなくなったら(ほかのギミックに重なる・ゴールを塞ぐなど)、置ける最後の点で止める。n は今回の動きの前の点の数(そこまでは置けた)。
    止めたら true(そのあとは伸ばさない)。最初の区切りから置けないときは止めない(灰色のまま) */
 const gimHit=c=>world.pieces.some(p=>!isLine(p)&&blocks(c,p));   // ギミックどうしの重なり
 function stopAt(s,n,err){let k=s.pts.length;while(k>n&&err(s.pts.slice(0,k)))k--;if(k===s.pts.length)return false;if(k<2&&err(s.pts.slice(0,Math.max(k,2))))return false;
   s.pts.length=k;s.len=lenOf(s.pts);const z=s.pts[k-1];s.fx=z[0];s.fy=z[1];s.stop=true;return true}
-function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;if(q&&!s.stop){const[x,y]=clampPt(q.x,q.y),n=s.pts.length;strokeEnd(s,x,y,strokeLim());if(s.pts.length>n&&n>1&&validate(world,makeLine({nextId:-1},s.pts,ui.owner)))s.pts.length=n}   // 離した所の最後の点で置けなくなるなら、その点は足さない
+function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;SFX.rub(0);SFX.play('penUp',{x:s.fx});if(q&&!s.stop){const[x,y]=clampPt(q.x,q.y),n=s.pts.length;strokeEnd(s,x,y,strokeLim());if(s.pts.length>n&&n>1&&validate(world,makeLine({nextId:-1},s.pts,ui.owner)))s.pts.length=n}   // 離した所の最後の点で置けなくなるなら、その点は足さない
   if(s.pts.length<2)return;const p=makeLine({nextId:-1},s.pts,ui.owner),m=validate(world,p);if(m){setStatus('引けません:'+m,true);return}
   if(match){if(!penPh()||!myTurn())return;ui.draft.push(p.pts);SFX.play('place',{x:p.pts[0][0]});refreshUI();return}
   pushUndo();addPiece(world,makeLine(null,p.pts,ui.owner));changed();SFX.play('place',{x:p.pts[0][0]})}

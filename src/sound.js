@@ -9,7 +9,7 @@
   let ctx = null, master = null, noiseBuf = null;
   const last = {}, voices = {};
   // 種類ごとの最短間隔(秒)と同時発音数
-  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
+  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
 
   function init() {
     if (ctx) return ctx;
@@ -162,10 +162,43 @@
     tick(t, o, { v = 0 }) { tone(o, t, { type: 'square', f0: v <= 3 ? 1200 : 900, dur: 0.05, vol: 0.12 }); }, // 残り数秒:ピッ
     timeup(t, o) { [523.25, 392, 261.63].forEach((f, i) => tone(o, t + i * 0.1, { type: 'square', f0: f, dur: 0.12, vol: 0.14 })); }, // 時間切れ
     stamp(t, o) { tone(o, t, { type: 'sine', f0: 400, f1: 900, dur: 0.09, vol: 0.2 }); tone(o, t + 0.07, { type: 'sine', f0: 1200, dur: 0.06, vol: 0.12 }); }, // ポコッ
+    scratch(t, o, { v = 0.5 }) { // カサッ:紙をペン先がこする粒(なぞった道のりごとに1つ)。高さと大きさは速さで変わる
+      noise(o, t, { dur: 0.028 + Math.random() * 0.02, vol: 0.05 + 0.1 * v, f: 2600 + Math.random() * 2400 + 1500 * v, q: 1.4 });
+    },
+    penDown(t, o) { // ペン先を紙に置く:トッ
+      noise(o, t, { dur: 0.03, vol: 0.12, f: 1800, q: 2 });
+      tone(o, t, { f0: 260, f1: 180, dur: 0.05, vol: 0.08 });
+    },
+    penUp(t, o) { // 紙から離す:シュッ
+      noise(o, t, { dur: 0.09, vol: 0.08, type: 'highpass', f: 3500, f1: 7000 });
+    },
     win(t, o) { // 試合終了のファンファーレ
       [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5].forEach((f, i) => tone(o, t + i * 0.11, { type: 'triangle', f0: f, dur: i === 5 ? 0.7 : 0.16, vol: 0.26 }));
     },
   };
+
+  /* 紙のこすれ(つづく音):なぞっている間だけ鳴らす。level 0〜1(なぞる速さ)で大きさと高さが変わり、止まると消える */
+  let rubS = null, rubG = null, rubF = null, rubT = 0;
+  function rub(level) {
+    if (!on || !init() || ctx.state !== 'running') return;
+    try {
+      const t = ctx.currentTime;
+      if (!rubS) {
+        rubS = ctx.createBufferSource(); rubS.buffer = noiseBuf; rubS.loop = true;
+        const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 700;
+        rubF = ctx.createBiquadFilter(); rubF.type = 'bandpass'; rubF.Q.value = 0.8; rubF.frequency.value = 2000;
+        rubG = ctx.createGain(); rubG.gain.value = 0.0001;
+        rubS.connect(hp); hp.connect(rubF); rubF.connect(rubG); rubG.connect(master); rubS.start();
+      }
+      const k = Math.max(0, Math.min(1, level));
+      rubG.gain.setTargetAtTime(k > 0 ? 0.03 + 0.17 * k : 0.0001, t, k > 0 ? 0.025 : 0.05);
+      rubF.frequency.setTargetAtTime(1400 + 3200 * k, t, 0.04);
+      rubS.playbackRate.setTargetAtTime(0.6 + 0.7 * k, t, 0.05);
+      clearTimeout(rubT);
+      if (k > 0) rubT = setTimeout(() => rub(0), 90);   // 指が止まったら消す
+      else rubT = setTimeout(() => { if (rubS) { try { rubS.stop(); } catch (e) {} rubS = null; } }, 600);
+    } catch (e) { }
+  }
 
   function play(name, opt) {
     if (!on || !SOUNDS[name]) return;
@@ -182,6 +215,7 @@
 
   window.SFX = {
     play,
+    rub,
     get on() { return on; },
     get state() { return ctx ? ctx.state : 'none'; }, // 確認用
     setOn(v) { on = !!v; try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {} if (on) { primed = false; unlock(); } else { if (ctx) ctx.suspend(); if (silentEl) silentEl.pause(); } },
