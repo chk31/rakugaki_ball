@@ -111,6 +111,8 @@ test('オンラインに CPU を入れられる:人2人+CPU1人の試合が最�
   await expect(A.locator('#lCount')).toContainText('CPU1');
   await expect(A.locator('#lList')).toContainText('CPU1');
   await A.click('#lLvSeg [data-v="0"]');
+  // 試合の流れは短く(線・ギミック・落下を全部含む)。CI の遅いマシンでも時間内に終わるように(CPU の先読みは玉が多いほど重い)
+  await A.evaluate(() => { window.__lab.ui.rule.flow = 'l1g1b6g1l1b6'; });
   await A.click('#lStart');
   for (const p of [A, B]) await p.waitForFunction(() => window.__lab.match && window.__lab.match.net, null, { timeout: 15000 });
   for (const p of [A, B]) await p.evaluate(() => { window.__lab.ui.speed = 0; });
