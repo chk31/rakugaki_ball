@@ -331,6 +331,45 @@ function sampleBoard(N){
   w.pieces.filter(isLine).forEach((p,i)=>p.hp.forEach((v,j)=>{if((i+j)%4===0)p.hp[j]=40+((i*17+j*29)%50)}));
   return w;
 }
+/* ---- チュートリアル盤面 ----
+   ルールと基本セットの動きを見せる盤面。shots は前のレールから落とす [段, 向き] の順(狙った所に必ず当たる)。lnc:1 なら首振りの発射口から順に落とす。
+   n 球を every ティックおきに落とし、全部終わったら盤面を元に戻して、また始める(?tut=id で開くか、ラボの盤面タブから選ぶ) */
+const L_=(w,ow,poly)=>{const p=makeLine(w,strokeOf(poly),ow);if(!validate(w,p))addPiece(w,p);else console.warn('tut line',poly,validate(w,p))};
+const G_=(w,k,a,x,y,ow,ex)=>{const p=makePiece(w,k,a,x,y,ow,ex);const m=validate(w,p);if(!m)addPiece(w,p);else console.warn('tut gim',k,m)};
+const TUTS=[
+  {id:'line',sec:'rule',name:'線を引く',N:2,shots:[[24,-1],[16,-1],[31,-1],[17,-1]],every:40,
+    build(w){L_(w,0,[[480,180],[200,280]])}},
+  {id:'drop',sec:'rule',name:'玉を落とす',N:4,lnc:1,n:16,every:14,build(w){}},
+  {id:'boom',sec:'rule',name:'止まった玉は爆発',N:2,shots:[[15,1]],every:60,
+    build(w){L_(w,1,[[150,380],[200,440],[255,470]]);L_(w,1,[[355,380],[310,440],[262,470]]);L_(w,0,[[120,560],[260,600]]);L_(w,0,[[420,560],[290,600]])}},
+  {id:'refire',sec:'rule',name:'やり直しゴール',N:2,shots:[[1,-1],[31,1]],every:50,
+    build(w){L_(w,0,[[40,300],[110,330]]);L_(w,1,[[500,300],[430,330]])}},
+  {id:'bumper',sec:'basic',name:'バンパー',N:2,shots:[[5,1],[27,-1],[7,1]],every:45,
+    build(w){G_(w,'bumper',0,200,330,0);G_(w,'bumper',0,330,450,1);G_(w,'bumper',0,250,560,0)}},
+  {id:'gate',sec:'basic',name:'×3ゲート',N:2,shots:[[5,1],[27,-1],[16,1]],every:45,
+    build(w){G_(w,'gate',0,190,330,0);G_(w,'gate',0,350,330,1);L_(w,0,[[110,480],[220,530]]);L_(w,1,[[430,480],[320,530]])}},
+  {id:'cannon',sec:'basic',name:'大砲',N:2,shots:[[5,1],[18,-1]],every:80,
+    build(w){G_(w,'cannon',0,200,420,0,{a:100});L_(w,1,[[250,240],[420,240]])}},
+  {id:'tunnel',sec:'basic',name:'トンネル',N:2,shots:[[5,1],[15,-1],[25,-1]],every:50,
+    build(w){G_(w,'tunnel',0,180,300,1,{pts:strokeOf([[180,300],[240,350],[320,370],[360,430]])})}},
+  {id:'setA',sec:'set',name:'はじいて、ふやす',N:2,lnc:1,n:12,every:20,
+    build(w){G_(w,'bumper',0,150,260,0);G_(w,'bumper',0,390,260,1);G_(w,'gate',0,270,360,0);L_(w,0,[[80,420],[200,470]]);L_(w,1,[[460,420],[340,470]]);G_(w,'bumper',0,270,560,1);G_(w,'gate',15,130,360,1);G_(w,'gate',105,410,360,0)}},
+  {id:'setB',sec:'set',name:'撃って、運ぶ',N:2,lnc:1,n:12,every:24,
+    build(w){G_(w,'cannon',0,140,330,0,{a:70});G_(w,'cannon',0,400,330,1,{a:110});G_(w,'tunnel',0,270,240,1,{pts:strokeOf([[270,240],[210,310],[200,390],[230,450]])});L_(w,0,[[330,470],[440,520]]);L_(w,1,[[60,520],[150,560]])}},
+  {id:'setC',sec:'set',name:'ぜんぶ入り',N:4,lnc:1,n:20,every:14,
+    build(w){G_(w,'bumper',0,140,260,0);G_(w,'bumper',0,400,260,1);G_(w,'gate',0,270,330,2);G_(w,'cannon',0,120,480,3,{a:60});G_(w,'tunnel',0,420,400,2,{pts:strokeOf([[420,400],[460,470],[440,560]])});
+      L_(w,0,[[220,440],[320,470]]);L_(w,1,[[60,620],[150,650]]);L_(w,3,[[480,630],[390,660]]);G_(w,'bumper',0,270,580,2)}},
+];
+const tutById=id=>TUTS.find(t=>t.id===id);
+function tutWorld(t){const w=newWorld(t.N);w.seed=4242;if(t.lnc)w.lnc=1;t.build(w);return w}
+/* デモ再生(ラボだけ。描画と同じ扱いで、盤面は毎回元の形から始める):tut={t,base,at}。at になったら1回分の玉を予定に入れ、終わったら少し待ってまた始める */
+let tut=null;
+function loadTut(id){const t=tutById(id);if(!t||match||live)return;tut={t,base:tutWorld(t),at:performance.now()+700};world=cloneWorld(tut.base);ui.ghosts=[];drawGhosts();clearPieceObjs();buildDividers();drawFace();showHome(null);openSheet(null);
+  $('tutName').textContent='チュートリアル:'+t.name;$('tutBar').hidden=false;changed()}
+function stopTut(){if(!tut)return;tut=null;$('tutBar').hidden=true}
+function runTut(){if(!tut||match||live||performance.now()<tut.at)return;const t=tut.t;
+  world=cloneWorld(tut.base);clearPieceObjs();changed();ensureLive();live.before=null;const n=t.shots?t.shots.length:(t.n||10),g=t.every||20;
+  for(let i=0;i<n;i++)live.q.push(t.shots?{t:live.t+i*g,s:t.shots[i][0],d:t.shots[i][1]}:{t:live.t+i*g,l:i%world.N});tut.at=Infinity}
 /* ランダム配置。R は 0〜1 を返す乱数(テストでは種から決まるものを渡す)。向きは D16 から選ぶ */
 function randomInto(w,n,withG,R){
   const gk=GIM_PLAY,rx=()=>40+Math.floor(R()*(W-80)),ry=()=>GY0+20+Math.floor(R()*(GYB-GY0-40));let placed=0,tries=0;
@@ -714,7 +753,7 @@ function settleDone(){
 }
 function endAll(){
   if(live.before){const t=[...world.tally];restoreSnap(live.before);world.tally=t}
-  live=null;world.cs=null;ui.ver++;ui.bulk=null;gcache.clear();vcache.key='';drawBulk();refreshUI();
+  live=null;if(tut)tut.at=performance.now()+1600;world.cs=null;ui.ver++;ui.bulk=null;gcache.clear();vcache.key='';drawBulk();refreshUI();
   if(match&&match.dropping){const ph=match.ph;
     if(match.net){const h=syncHash(world);match.mine={ph,h,h0:match.h0,s0:match.s0,s1:stateOf(world),tr:match.tr||[]};window.NET.hash(ph,h,match.h0,match.host?fullOf(world):null);if(match.host)(match.recs||(match.recs={}))[ph]=match.mine;if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
     enterPhase(ph+1)}
@@ -839,7 +878,7 @@ function placeCoins(w,seed,n){for(let i=0,k=0;i<n&&k<n*40;k++){const x=80+Math.f
 function placeMid(w,seed,mid){let k=mid==='rnd'?MID_KINDS[Math.floor(rng(seed,19,0,0)*MID_KINDS.length)]:mid;if(!MID_KINDS.includes(k))return null;
   const p=makePiece(w,k,Math.floor(rng(seed,19,1,0)*120),W/2,Math.round((GY0+GYB)/2),-1);p.owner=-1;p.fix=1;return addPiece(w,p)}
 function startMatch(N,cfg){
-  if(live)return;
+  if(live)return;stopTut();
   cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice()};
   if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)
   setFlow(parseFlow(cfg.flow));   // 試合の流れ(指定がなければ標準)
@@ -1395,6 +1434,9 @@ $('resetSt').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{con
 $('resetTally').onclick=()=>{world.tally=world.tally.map(()=>0);refreshUI()};
 $('repair').onclick=()=>{if(live)return;pushUndo();world.pieces.forEach(p=>{if(isLine(p))p.hp=p.hp.map(v=>v>0?RS.lineHp:v);else p.hp=hpMax(p.kind)});changed();setStatus('耐久を全回復しました(壊れた所は戻りません)')};
 $('clearAll').onclick=()=>{if(live)return;pushUndo();world.pieces=[];changed();setStatus('盤面を空にしました(取り消しで戻せます)')};
+$('tutStop').onclick=()=>{stopTut();refreshUI()};
+$('tutList').innerHTML=TUTS.map(t=>`<button class="btn" data-tut="${t.id}">${esc(t.name)}</button>`).join('');
+$('tutList').onclick=e=>{const b=e.target.closest('[data-tut]');if(b)loadTut(b.dataset.tut)};
 $('sample').onclick=()=>{if(live)return;pushUndo();const s=sampleBoard(world.N);world.pieces=s.pieces;world.nextId=s.nextId;changed()};
 $('lncOn').onchange=e=>{if(match||live){e.target.checked=!!world.lnc;return setStatus('試合中・落下中は変えられません',true)}pushUndo();if(e.target.checked)world.lnc=1;else delete world.lnc;changed()};   // ラボ:発射の方式
 $('goalBlk').onchange=e=>{if(match&&match.net&&inMatch()){e.target.checked=gbOf(world);return setStatus('オンライン対戦中は変えられません',true)}goalBlock=e.target.checked;if(world.gb!=null)world.gb=goalBlock;changed()};
@@ -1426,7 +1468,7 @@ $('winOk').onclick=()=>{$('winPop').hidden=true};
 /* ---------------- メインメニュー・オンライン ---------------- */
 const LSN='tamatori-rakugaki-name',LSC='tamatori-rakugaki-code';
 let homeN=2,lobby=null;   // lobby:{names,me,host}
-function showHome(scr){$('home').hidden=!scr;if(!scr)return;if(scr==='dex')$('hDex').innerHTML=dexHTML();openSheet(null);document.querySelectorAll('#home [data-h]').forEach(el=>el.hidden=el.dataset.h!==scr);
+function showHome(scr){$('home').hidden=!scr;if(!scr)return;stopTut();if(scr==='dex')$('hDex').innerHTML=dexHTML();openSheet(null);document.querySelectorAll('#home [data-h]').forEach(el=>el.hidden=el.dataset.h!==scr);
   if(scr==='on'){try{$('hName').value=$('hName').value||localStorage.getItem(LSN)||'';$('hCode').value=$('hCode').value||localStorage.getItem(LSC)||''}catch(e){}$('hJoin').disabled=false}
   syncCpuSel()}
 function notice(m){logMsg(m,/^⚠/.test(m)?'warn':'info');const el=$('status');el.textContent=m;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{el.hidden=true},2600)}
@@ -1609,7 +1651,7 @@ function endStroke(q){const s=ui.stroke;ui.stroke=null;draftKey='';if(!s)return;
   if(match){if(!penPh()||!myTurn())return;ui.draft.push(p.pts);SFX.play('place',{x:p.pts[0][0]});refreshUI();return}
   pushUndo();addPiece(world,makeLine(null,p.pts,ui.owner));changed();SFX.play('place',{x:p.pts[0][0]})}
 function setTouchPrev(x,y){ui.touchPrev={x,y}}
-renderer.domElement.addEventListener('pointerdown',e=>{if(!placing()||live)return;const q=toBoard(e);if(!q)return;
+renderer.domElement.addEventListener('pointerdown',e=>{if(tut&&!live)stopTut();if(!placing()||live)return;const q=toBoard(e);if(!q)return;
   if(ui.tool==='pen'){if(e.pointerType==='mouse'&&e.button!==0)return;if(q.y<GY0-40||q.y>GYB+40)return;startStroke(q);try{renderer.domElement.setPointerCapture(e.pointerId)}catch(err){}return}
   if(isPathTool()){if(e.pointerType==='mouse'&&e.button!==0)return;if(q.y<GY0-30||q.y>GYB+30)return;const c=clampPt(q.x,q.y),x=Math.round(c[0]),y=Math.round(c[1]),m=validate(world,makePiece({nextId:-1},ui.tool,0,x,y,ui.owner),true);
     if(m){setStatus('置けません:'+m,true);return}ui.tdrag=strokeNew(x,y);ui.tdrag.full=false;ui.tpath=ui.tdrag.pts;ui.touchPrev=null;ui.hover=q;vcache.key='';previewKey='';setHint(pathOf(ui.tool).start);
@@ -1812,7 +1854,7 @@ function frame(t){
   if(match){pumpActs();turnTimer();cpuStep(t)}
   syncPieces();syncBalls();
   for(const p of world.pieces)if(p._f>0)p._f=Math.max(0,p._f-dt*5);
-  runLnc(dt);launcher.visible=!match&&!world.lnc;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
+  runTut();runLnc(dt);launcher.visible=!match&&!world.lnc&&!tut;const[st,dr]=curAim();launcher.position.set(X(30+15*st),Y(RAILY),0);const ar=launcher.userData.ar;ar.position.x=dr>0?1.9:-1.9;ar.rotation.z=dr>0?-Math.PI/2:Math.PI/2;
   updatePreview();showDraft();syncInk();sendCursor(t);showRemote();showPlan();runStamps(dt);hoverInfo();showGuide();runFx(dt);runFire(dt);runPfx(dt);syncGoals(dt);
   let sx=0,sy=0;if(shake.a>.01){shake.t+=dt;const r=.85+Math.random()*.3;sy=Math.sin(shake.t*78)*shake.a*r;sx=shake.big?Math.sin(shake.t*61+1.3)*shake.a*.8*r:0;shake.a*=Math.exp(-dt*(shake.big?8:12));if(shake.a<=.01)shake.big=false}
   camera.position.x+=sx;camera.position.y+=sy;renderer.render(scene,camera);camera.position.x-=sx;camera.position.y-=sy;
@@ -1823,5 +1865,5 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
-start({});
+window.__lab={goalX:(N,i)=>goalX(N,i),TUTS,tutWorld,boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+{const q=new URLSearchParams(location.search);if(q.get('rec'))document.body.classList.add('rec');start({});if(q.get('tut'))loadTut(q.get('tut'))}   // ?tut=id でチュートリアル盤面、&rec=1 で録画用(操作を隠す)

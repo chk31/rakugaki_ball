@@ -14,6 +14,7 @@
   <section class="stage" id="stage">
     <div id="view"></div>
     <div class="slowfx" id="slowfx" hidden><b>SLOW</b></div>
+    <div class="tutBar" id="tutBar" hidden><span id="tutName"></span><button class="btn" id="tutStop">止めて遊ぶ</button></div>
     <div class="win" id="win" hidden>
       <div class="winHead">
         <div class="wtabs" id="wtabs"><button data-s="match">試合</button><button data-s="shoot">発射</button><button data-s="bulk">検証</button><button data-s="board">盤面</button><button data-s="phys">物理</button><button data-s="dex">図鑑</button><button data-s="log">ログ</button><button data-s="save">保存</button></div>
@@ -94,6 +95,8 @@
           <div class="row"><div class="dirline" id="seedTxt"></div><button class="btn" id="seedB">シードを変える</button></div>
           <div class="row" style="margin-top:12px"><button class="btn grow" id="resetSt">ギミック状態を戻す</button><button class="btn grow" id="resetTally">得点を0に</button></div>
           <div class="row" style="margin-top:8px"><button class="btn grow" id="repair">耐久を全回復</button><button class="btn grow" id="sample">サンプル盤面</button></div>
+          <div class="sub">チュートリアル盤面(自動で玉を落とします)</div>
+          <div class="tutList" id="tutList"></div>
           <div class="row" style="margin-top:8px"><button class="btn grow" id="redo">やり直し</button><button class="btn p grow" id="clearAll">盤面を空にする</button></div>
           </div>
         </div>
@@ -126,6 +129,7 @@
           <button class="btn y big wide" data-go="off">オフライン対戦</button>
           <button class="btn b big wide" data-go="on">オンライン対戦</button>
           <button class="btn big wide" data-go="lab">ラボ</button>
+          <a class="btn b wide" href="tutorial.html">あそびかた(動画つき)</a>
           <button class="btn wide" data-go="dex">アイテム図鑑</button>
           <p class="ver" id="verT"></p>
         </div>
