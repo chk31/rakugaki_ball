@@ -226,6 +226,7 @@ input[type=text]{font:inherit;font-size:16px;border:3px solid var(--ink);border-
 .inkrow{display:flex;align-items:center;gap:8px;width:min(360px,100%);background:#fff;border:3px solid var(--ink);border-radius:999px;padding:4px 12px 4px 8px;box-shadow:0 4px 0 var(--ink);font-weight:800;font-size:14px;white-space:nowrap;pointer-events:none;--pc:var(--blue)}
 .inkrow .pen{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--pc);color:#fff;font-size:15px;border:2px solid var(--ink)}
 .inkrow b{min-width:7.5em;text-align:right;font-variant-numeric:tabular-nums}
+.revBadge{font-size:12px;font-weight:800;color:#fff;background:var(--pink);border:2.5px solid var(--ink);border-radius:999px;padding:1px 10px;box-shadow:0 3px 0 var(--ink)}   /* 逆転モードの印 */
 .inkbar{flex:1;height:18px;border:3px solid var(--ink);border-radius:999px;background:var(--well);overflow:hidden}
 .inkbar i{display:block;height:100%;background:var(--pc);transition:width .08s}
 .inkrow.empty b{color:#d6336c}

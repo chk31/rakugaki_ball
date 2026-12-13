@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.22.3',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.23.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -100,7 +100,7 @@ function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:new
    (浅い写しだと、状態の中の配列を書き換えるギミックを足したとき、先読みが本物の盤面を書き換えて端末ごとにずれる) */
 const dcopy=v=>Array.isArray(v)?v.map(dcopy):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).map(k=>[k,dcopy(v[k])])):v;
 const copyPiece=dcopy;
-function cloneWorld(w){return{lnc:w.lnc,gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
+function cloneWorld(w){return{lnc:w.lnc,rev:w.rev,gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
 function addBall(w,x,y,vx,vy){const b={id:w.nextId++,x,y,vx,vy,age:0,boom:0,hs:0,hx:new Float64Array(241),hy:new Float64Array(241),pt:[],ct:[],got:[],bg:[],val:1,held:0,proj:0,tun:null,tn:0,nc:0,brk:0,dead:null};w.balls.push(b);return b}
@@ -838,8 +838,8 @@ const TURN_SEC=30;
 // 中央のステージギミックに選べる種類(持ち主がなくても意味のあるもの)
 const MID_KINDS=['bumper','gate','cannon','fan','split','magnet','lowg','antig','oni','oneway','rock','seed'];
 const midName=v=>v===''?'なし':v==='rnd'?'ランダム':GIM[v]?GIM[v].name:'なし';
-const RULE0={tsec:30,gplus:10,coins:COIN_N,ink:300,tunInk:250,gateM:3,kinds:GIM_PLAY.slice(),flow:'',mid:'',lnc:1},RULE_KEY='rakugaki-rule';
-const RULE_OPT={tsec:[0,15,20,30,45,60,90],gplus:[0,5,10,15,20,30],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,250,300,400,600],gateM:[2,3,4,5],mid:['','rnd',...MID_KINDS],lnc:[1,0]};
+const RULE0={tsec:30,gplus:10,coins:COIN_N,ink:300,tunInk:250,gateM:3,kinds:GIM_PLAY.slice(),flow:'',mid:'',lnc:1,rev:0},RULE_KEY='rakugaki-rule';
+const RULE_OPT={tsec:[0,15,20,30,45,60,90],gplus:[0,5,10,15,20,30],coins:[0,1,2,3,4,5,6,8],ink:[150,200,250,300,400,500],tunInk:[150,200,250,300,400,600],gateM:[2,3,4,5],mid:['','rnd',...MID_KINDS],lnc:[1,0],rev:[0,1]};
 function loadRule(){let r={};try{r=JSON.parse(localStorage.getItem(RULE_KEY)||'{}')||{}}catch(e){}const o={...RULE0,kinds:RULE0.kinds.slice()};
   for(const k in RULE_OPT)if(RULE_OPT[k].includes(r[k]))o[k]=r[k];if(Array.isArray(r.kinds)){const ks=GIM_PLAY.filter(x=>r.kinds.includes(x));if(ks.length)o.kinds=ks}if(typeof r.flow==='string'&&r.flow.length<=60)o.flow=r.flow;return o}
 const saveRule=()=>{try{localStorage.setItem(RULE_KEY,JSON.stringify(ui.rule))}catch(e){}};
@@ -848,7 +848,7 @@ ui.rule=loadRule();
 let rsSave=null;const restoreRS=()=>{if(rsSave){Object.assign(RS,rsSave);rsSave=null}};
 // 詳細ルールの中身。net=オンラインのロビー(持ち時間の「なし」は出さない)
 function ruleHTML(net){const r=ui.rule,sel=(k,lab,fmt)=>`<label class="rrow"><span>${lab}</span><select data-r="${k}">${RULE_OPT[k].filter(v=>!(net&&k==='tsec'&&!v)).map(v=>`<option value="${v}"${v===(net&&k==='tsec'&&!r.tsec?TURN_SEC:r[k])?' selected':''}>${fmt(v)}</option>`).join('')}</select></label>`;
-  return sel('tsec','持ち時間(線)',v=>v?v+'秒':'なし')+sel('gplus','ギミックは線より',v=>'+'+v+'秒')+sel('coins','コインの数(ステージ)',v=>v+'枚')+sel('ink','線のインク(1回)',v=>v+'px')+sel('tunInk','トンネルの長さ',v=>v+'px')+sel('gateM','×3ゲートの倍率',v=>'×'+v)+sel('lnc','発射',v=>v?'首振りの発射口と釘':'動くレール(前)')+sel('mid','中央のギミック(ステージ)',midName)
+  return sel('tsec','持ち時間(線)',v=>v?v+'秒':'なし')+sel('gplus','ギミックは線より',v=>'+'+v+'秒')+sel('coins','コインの数(ステージ)',v=>v+'枚')+sel('ink','線のインク(1回)',v=>v+'px')+sel('tunInk','トンネルの長さ',v=>v+'px')+sel('gateM','×3ゲートの倍率',v=>'×'+v)+sel('rev','勝ち方',v=>v?'逆転(自分のゴールに入れない)':'ふつう(たくさん入れる)')+sel('lnc','発射',v=>v?'首振りの発射口と釘':'動くレール(前)')+sel('mid','中央のギミック(ステージ)',midName)
     +`<label class="rrow"><span>試合の流れ</span><input data-r="flow" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="${flowStr(FLOW0)}" value="${esc(r.flow)}"></label><p class="rnote" data-fl>${flowNote(r.flow)}</p>`
     +`<div class="rrow"><span>使えるギミック</span></div><div class="rkinds">${GIM_PLAY.map(k=>`<button data-k="${k}" class="${r.kinds.includes(k)?'on':''}">${esc(GIM[k].name)}</button>`).join('')}<button class="q" data-set="all">全部</button><button class="q" data-set="basic">基本セット</button><button class="q" data-set="reset">初期に戻す</button></div>`}
 // 試合の流れの欄の下の説明(読んだ結果か、書き方の案内)
@@ -865,7 +865,7 @@ for(const id of['hRule','lRule']){const el=$(id);
 // 試合のルールの要約(メニューの「試合」タブ)
 function ruleText(cfg){const rs=cfg.rs||{},ks=Array.isArray(cfg.kinds)?GIM_PLAY.filter(x=>cfg.kinds.includes(x)):cfg.basic?GIM_BASIC:GIM_PLAY,t=cfg.tsec!=null?cfg.tsec|0:cfg.net||cfg.timer?TURN_SEC:0;
   const f=parseFlow(cfg.flow);
-  return`流れ ${f?flowWords(f):'標準'}・持ち時間 ${t?`線${t}秒・ギミック${t+(cfg.gplus??RULE0.gplus)}秒`:'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・発射 ${cfg.lnc===0?'動くレール':'首振りと釘'}・中央 ${midName(cfg.mid||'')}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
+  return`流れ ${f?flowWords(f):'標準'}・持ち時間 ${t?`線${t}秒・ギミック${t+(cfg.gplus??RULE0.gplus)}秒`:'なし'}・コイン ${cfg.coins|0}枚・線のインク ${rs.ink??RS.ink}px・トンネル ${rs.tunInk??RS.tunInk}px・×3ゲートは ×${rs.gateM??RS.gateM}・勝ち方 ${cfg.rev?'逆転(少ない人の勝ち)':'ふつう'}・発射 ${cfg.lnc===0?'動くレール':'首振りと釘'}・中央 ${midName(cfg.mid||'')}・使えるギミック:${ks.length>=GIM_PLAY.length?'全部':ks.map(k=>GIM[k].name).join('・')}`}
 /* 同時配置(ギミックの段階):全員がこっそり置き場所を決め、そろったら一斉に公開。被った人どうしは置けない。
    オンラインは全員が同時に、1台のときは順番に(ほかの人には見せない)。match.plans[席]=置く内容(パスは null、未提出は undefined) */
 const simPh=()=>inMatch()&&!!FLOW[match.ph].sim&&match.simG;
@@ -887,7 +887,7 @@ function placeMid(w,seed,mid){let k=mid==='rnd'?MID_KINDS[Math.floor(rng(seed,19
   const p=makePiece(w,k,Math.floor(rng(seed,19,1,0)*120),W/2,Math.round((GY0+GYB)/2),-1);p.owner=-1;p.fix=1;return addPiece(w,p)}
 function startMatch(N,cfg){
   if(live)return;stopTut();
-  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice()};
+  cfg=cfg||{N:N||world.N,seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,timer:ui.offTimer,tsec:ui.rule.tsec,gplus:ui.rule.gplus,flow:ui.rule.flow,gb:goalBlock,balls:ui.balls.slice(),simG:ui.simG,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,rev:ui.rule.rev,kinds:ui.rule.kinds.slice(),rs:ruleRS(),cpuN:ui.cpuN,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,po:ui.ordRnd?null:ui.ord.slice()};
   if(cfg.rs){if(!rsSave)rsSave={...RS};Object.assign(RS,cfg.rs)}   // 試合のルールで変えた物理の値は、試合を抜けたら元に戻す(rsSave)
   setFlow(parseFlow(cfg.flow));   // 試合の流れ(指定がなければ標準)
   world=newWorld(cfg.N);world.seed=cfg.wseed;world.gb=cfg.gb!=null?!!cfg.gb:goalBlock;   /* ゴールを塞ぐ配置の禁止(オンラインはホストの設定)は盤面に持たせる */if(cfg.basic)world.kinds=GIM_BASIC;else if(Array.isArray(cfg.kinds)){const k=GIM_PLAY.filter(x=>cfg.kinds.includes(x));if(k.length&&k.length<GIM_PLAY.length)world.kinds=k}
@@ -902,7 +902,7 @@ function startMatch(N,cfg){
   {const po=validOrd(cfg.po,cfg.N);match.ord0=po&&(cfg.net?po.map(id=>seat[id]):po)}
   // ゴールの並びは置く順と同じ(左から1番目に置く人、2番目に置く人…)。席の順のままなら持たない(盤面のハッシュを変えない)
   {const g=phaseOrder(0);if(g.some((v,i)=>v!==i))world.go=g}
-  if(cfg.lnc!==0)world.lnc=1;   // 発射:首振りの発射口と釘(0 なら前の動くレール)
+  if(cfg.lnc!==0)world.lnc=1;if(cfg.rev)world.rev=1;   // 逆転モード:自分のゴールに入った点が少ない人の勝ち(勝ち方だけを変え、玉の動きは同じ)   // 発射:首振りの発射口と釘(0 なら前の動くレール)
   placeMid(world,cfg.seed,cfg.mid);   // 中央のステージギミック(コインより先に置く。コインはそこを避ける)
   placeCoins(world,cfg.seed,Math.max(0,Math.min(8,cfg.coins|0)));   // オンラインの指定はネットの番号の並びなので席に直す
   $('mRule').textContent=ruleText(cfg);
@@ -1046,7 +1046,7 @@ const cpuPickW=(Rn,ws)=>{let s=0;for(const v of ws)s+=v;let r=Rn()*s;for(let i=0
 /* 線の候補:折れ線(制御点の列)をいくつか。実際の線は strokeOf で 12px ごとの点に並べ直し、インクの残りで切る */
 function cpuLineCand(C){
   const{Rn,hot,ohot,roads,gx,w,seat,ty}=C,ink=RS.ink,h=hot.length?hot[Math.floor(Rn()*Rn()*hot.length)]:[W/2,GY0+Math.floor(Rn()*(GYB-GY0))];
-  const toward=x=>gx>x+10?1:gx<x-10?-1:Rn()<.5?-1:1;let t=cpuPickW(Rn,ty.L);
+  const toward=x=>gx>x+10?1:gx<x-10?-1:Rn()<.5?-1:1;let t=cpuPickW(Rn,w.rev?[40,25,20,0,15,0,0]:ty.L);   // 逆転モードは「横取り・切断・邪魔」を使わず、相手(gx)のゴールへ導く型だけ
   if(t===5&&!roads.length)t=ohot.length?6:0;if(t===6&&!ohot.length)t=0;
   if(t===0){// 誘導:通り道の少し上流から、自分のゴールの方へ下る1本
     const s=toward(h[0]),a=4+Math.floor(Rn()*10),L=ink*(.5+Rn()*.5),p0=cpuRay(h[0],h[1]-15,a,-L*(.15+Rn()*.25),s);return[[p0,cpuRay(p0[0],p0[1],a,L,s)]]}
@@ -1128,15 +1128,16 @@ function* cpuGen(base,seat,lvI,tyI,what,sk,nd,seeds){
   const lv=CPU_LV[lvI],ty=CPU_TY[tyI]||CPU_TY[0];let z=Math.floor(rng(sk[0],600+sk[1],sk[2]+(seeds?1000:0),seat)*2147483645)+1;const Rn=()=>{z=(z*16807)%2147483647;return z/2147483647};
   const n1=lv.nd?Math.max(8,Math.min(30,nd||15)):lv.s,nS=lv.nd?n1*lv.k:lv.s,bs=lv.nd?n1:(lv.b||1);
   const shots=cpuShots(Rn,nS,bs,0),N=base.N;
-  let lead=-1;for(let i=0;i<N;i++)if(i!==seat&&(lead<0||base.tally[i]>base.tally[lead]))lead=i;
-  const val=g=>{let ot=0;for(let i=0;i<N;i++)if(i!==seat)ot+=g[i];return ty.wm*g[seat]-ty.wo*ot/Math.max(1,N-1)-(lead<0?0:ty.wl*g[lead])};
+  // 逆転モード(base.rev):首位は点がいちばん少ない相手。点の付け方は向きを逆にする(自分に入るのは悪く、ほかの人・首位に入るのは良い)
+  const rev=!!base.rev,sg=rev?-1:1;let lead=-1;for(let i=0;i<N;i++)if(i!==seat&&(lead<0||(rev?base.tally[i]<base.tally[lead]:base.tally[i]>base.tally[lead])))lead=i;
+  const val=g=>{let ot=0;for(let i=0;i<N;i++)if(i!==seat)ot+=g[i];return sg*(ty.wm*g[seat]-ty.wo*ot/Math.max(1,N-1)-(lead<0?0:ty.wl*g[lead]))};
   const E={heat:new Map(),oh:new Map(),path:new Map(),seat};const b0=val(yield* cpuEvalG(base,shots,bs,E));
   const top=(m,n)=>[...m.entries()].sort((a,b)=>b[1]-a[1]||a[0]-b[0]).slice(0,n);
   const hot=top(E.heat,40).map(e=>heatPt(e[0])),ohot=top(E.oh,30).map(e=>heatPt(e[0]));
   // 相手の道:ほかの人の線のうち、ほかの人のゴールに入った玉がよく通った点(端は除く)
   const roads=[];for(const p of base.pieces){if(!isLine(p)||p.owner===seat)continue;for(let i=1;i<p.pts.length-1;i++){const v=E.oh.get(heatKey(p.pts[i][0],p.pts[i][1]-BR));if(v)roads.push({p,i,v})}}
   roads.sort((a,b)=>b.v-a.v||a.p.id-b.p.id||a.i-b.i);roads.length=Math.min(roads.length,30);
-  const C={w:base,seat,Rn,hot,ohot,roads,gx:goalMid(base,seat),ty,lv},make=what==='t'?cpuLineCand:cpuGimCand,mut=what==='t'?cpuLineMut:cpuGimMut,seen=new Set(),sc=[];
+  const C={w:base,seat,Rn,hot,ohot,roads,gx:goalMid(base,rev?(lead>=0?lead:(seat+1)%N):seat),ty,lv}   /* 逆転モードは相手(首位)のゴールへ導く線を作る */,make=what==='t'?cpuLineCand:cpuGimCand,mut=what==='t'?cpuLineMut:cpuGimMut,seen=new Set(),sc=[];
   function* score(c){const ps=cpuBuild(base,what,c,seat);if(!ps)return;const key=JSON.stringify(c);if(seen.has(key))return;seen.add(key);
     const wb=cloneWorld(base);for(const p of ps)addPiece(wb,p);const v=val(yield* cpuEvalG(wb,shots,bs,null));sc.push({v,c})}
   if(seeds)for(const c of seeds)yield* score(c);
@@ -1223,7 +1224,7 @@ function cpuDuel0(seed,lvs,opt){
   opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);if(opt.basic)w.kinds=GIM_BASIC;placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||(parseFlow(opt.flow)?[]:[15,30]),tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
   const ord0=Array.isArray(opt.ord)&&opt.ord.length===N?opt.ord.slice():[...Array(N).keys()].map(i=>(b+i)%N),ordOf=ph=>ph>DROP1?ord0.slice().reverse():ord0.slice();
   if(ord0.some((v,i)=>v!==i))w.go=ord0.slice();   // ゴールの並びは置く順と同じ
-  if(opt.lnc!==false)w.lnc=1;   // 発射は首振りの発射口と釘(opt.lnc:false で前のレール)
+  if(opt.lnc!==false)w.lnc=1;if(opt.rev)w.rev=1;   // opt.rev:逆転モード   // 発射は首振りの発射口と釘(opt.lnc:false で前のレール)
   const ballsOf=(k,i)=>balls[k]||FLOW[i].n,pre={};
   const prep=ph=>{if(!usePre)return;const P=cpuPrePh(ph);if(P<0)return;const ord=ordOf(P),n=ord.length*FLOW[P].rounds,nd=nextDrop(P,ballsOf);
     for(let t=0;t<n;t++){const s=ord[t%ord.length],key=P+':'+t;if(pre[key])continue;pre[key]={g:cpuGen(cloneWorld(w),s,lvs[s],tys[s]|0,FLOW[P].what,[seed,P,t],nd,null),res:undefined}}};
@@ -1303,7 +1304,7 @@ function turnTimer(){
   else if(match.net&&window.NET.isHost&&!mine&&rem<=-12&&match.hostK!==k){match.hostK=k;window.NET.send({k:'pass',by:who,proxy:1,tk:k})}
 }
 // 勝者の演出:順位表のカード、紙吹雪、勝った色のゴールを金色で囲む(描画側のみ)
-const winners=()=>{const t=world.tally.slice(0,world.N),mx=Math.max(...t);return t.map((v,i)=>v===mx?i:-1).filter(i=>i>=0)};
+const winners=()=>{const t=world.tally.slice(0,world.N),mx=world.rev?Math.min(...t):Math.max(...t);return t.map((v,i)=>v===mx?i:-1).filter(i=>i>=0)};   // 逆転モード(world.rev)は点がいちばん少ない人の勝ち
 /* 勝利のトロフィー:別の小さい three.js の画面に、金色のトゥーンのトロフィー(紺の輪郭、勝った色の帯と台)を作り、
    上から回りながら落ちてきて弾み、そのあとくるくる回り続ける。きらめきが時々走る。WebGL が使えなければ絵文字のまま */
 const trophy=(()=>{let R=null,sc,cam,g,band,plinth,glint,t0=0,ang=0,lastT=0,raf=0;
@@ -1332,7 +1333,7 @@ const trophy=(()=>{let R=null,sc,cam,g,band,plinth,glint,t0=0,ang=0,lastT=0,raf=
   return{show(col,base){if(!R&&!build())return;band.material=toon(col);plinth.material=toon(base||col);ang=0;t0=lastT=performance.now();if(!raf)raf=requestAnimationFrame(loop)}}})();
 function winFx(){
   const t=world.tally.slice(0,world.N),win=winners(),me=match.net?match.me:-1,iWon=win.includes(me)&&win.length===1;
-  const order=[...t.keys()].sort((a,b)=>t[b]-t[a]||a-b);let rank=0,prev=null;
+  const order=[...t.keys()].sort((a,b)=>(world.rev?t[a]-t[b]:t[b]-t[a])||a-b);/* 逆転モードは少ない順 */let rank=0,prev=null;
   const rows=order.map((i,k)=>{if(t[i]!==prev){rank=k+1;prev=t[i]}return`<li class="${win.includes(i)?'w':''}"><span class="rk">${rank}位</span><b class="dot" style="--c:${PC[i]}"></b><span class="nm">${esc(pname(i))}${i===me?'(あなた)':''}</span><span class="pt">${t[i]}</span></li>`}).join('');
   const title=win.length>1?'引き分け!':iWon?'あなたの勝ち!':`${esc(pname(win[0]))}の勝ち!`;
   const card=$('winPop'),wt=card.querySelector('.wtitle');card.style.setProperty('--c',PC[win[0]]);
@@ -1386,7 +1387,7 @@ function refreshUI(){
   renderSaves();renderBanner();renderFlow();renderStampUI();syncInk();syncAgroup();
 }
 /* 最下部の進みの帯:試合の全段階を並べ、済んだ段階は薄く、いまの段階は大きくして手番の順(色の丸)を出す */
-function renderFlow(){const el=$('flow');if(!match){if(!el.hidden){el.hidden=true;fit()}return}
+function renderFlow(){{const rb=$('revBadge'),on=!!match&&!!world.rev;if(rb.hidden===on)rb.hidden=!on}const el=$('flow');if(!match){if(!el.hidden){el.hidden=true;fit()}return}
   const cur=match.done?FLOW.length:match.ph;
   const h=FLOW.map((f,i)=>{const lb=f.k==='drop'?`落とす ${dropN(i)}球`:(f.what==='t'?'線':'ギミック')+(f.rounds>1?`×${f.rounds}`:''),sl=f.k==='drop'?`▼${dropN(i)}`:(f.what==='t'?'線':'ギミ')+(f.rounds>1?`×${f.rounds}`:'');let od='';
     if(i===cur&&f.k==='place'){const ord=match.order,tot=ord.length*f.rounds;
@@ -1486,7 +1487,7 @@ function goHome(){
   if(match)exitMatch();if(lobby){window.NET.leave();lobby=null}showHome('top');
 }
 function again(){if(!match)return;if(!match.net)return startMatch(world.N);if(window.NET.isHost)netStart()}
-function netStart(){window.NET.start({ver:window.NET.ver,cpuN:ui.lCpuN|0,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,gplus:ui.rule.gplus,flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
+function netStart(){window.NET.start({ver:window.NET.ver,cpuN:ui.lCpuN|0,cpuLv:ui.cpuLv,cpuTy:ui.cpuTy,gplus:ui.rule.gplus,flow:ui.rule.flow,coins:ui.coins?ui.rule.coins:0,mid:ui.rule.mid,lnc:ui.rule.lnc,rev:ui.rule.rev,tsec:ui.rule.tsec||TURN_SEC,kinds:ui.rule.kinds.slice(),po:ui.lOrdRnd?null:ui.lOrd.slice(),ord:(Math.random()*2147483647)|0,balls:ui.balls.slice(),seed:(Math.random()*2147483647)|0,wseed:(Math.random()*100000)|0,gap:ui.rdGap,gb:goalBlock,rs:{...Object.fromEntries(PARAMS.map(p=>[p[0],RS[p[0]]])),...ruleRS()}})}
 function renderLobby(){if(!lobby)return;const L=lobby;$('lCode').textContent=window.NET.code;
   ui.lCpuN=L.host?Math.max(0,Math.min(ui.lCpuN|0,NMAX-L.names.length)):0;const all=L.names.concat([...Array(ui.lCpuN).keys()].map(k=>'CPU'+(k+1))),n=all.length;
   $('lCount').textContent=`${L.names.length}人${ui.lCpuN?`+CPU${ui.lCpuN}`:''} / 最大${NMAX}人`;
@@ -1873,5 +1874,5 @@ function start(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawFace();drawBulk()});
   requestAnimationFrame(frame);
 }
-window.__lab={implodeFx:(x,y)=>implode(x,y,"#7b5cff"),goalX:(N,i)=>goalX(N,i),TUTS,tutWorld,boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
+window.__lab={winners:()=>winners(),implodeFx:(x,y)=>implode(x,y,"#7b5cff"),goalX:(N,i)=>goalX(N,i),TUTS,tutWorld,boomFx:(x,y)=>boom(x,y),fireL,lncA,PEGS,exitMatch,syncHash,fullOf,addPiece,put:(w,...ps)=>{for(const p of ps)addPiece(w,p)},inPlay,isCpu,turnKey,turnLim,simApply,useKinds,cpuTi,get goals(){return gslots.map(z=>[z.o,z.shown,z.pile.length,z.spots.length])},setJuice(v){juice=!!v},get world(){return world},set world(v){world=v},get match(){return match},get stamps(){return stamps.length},get ballObjs(){return ballObjs.size},get pieceObjs(){return pieceObjs.size},proj(x,y,z){const v=new THREE.Vector3(X(x),Y(y),z||0).project(camera),r=renderer.domElement.getBoundingClientRect();return[r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]},setView,dropN,hashOf,runShot,tick,addBall,cloneWorld,validate,overlaps,fpOf,sampleBoard,randomInto,newWorld,makePiece,makeLine,strokeOf,lenOf,encode,decode,ui,RS,RS0,shoot,changed,tryPlace,startMatch,matchPass,matchDrop,commitDraft,pickTool,FLOW,applyAct,cpuThinkNow,cpuGen,refire,gOwn,FIRE_V,ffMul,setFF(v){ffOn=!!v},get ff(){return live?live.ff||1:1},get fireN(){return fireP.length},cpuDuel,CPU_LV,CPU_TY,phaseOrder,GIM,lineGhost,sees,curPlayer:()=>curPlayer(),showHome:x=>showHome(x)};
 {const q=new URLSearchParams(location.search);if(q.get('rec'))document.body.classList.add('rec');start({});if(q.get('tut'))loadTut(q.get('tut'))}   // ?tut=id でチュートリアル盤面、&rec=1 で録画用(操作を隠す)

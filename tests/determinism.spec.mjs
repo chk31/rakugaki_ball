@@ -1106,3 +1106,21 @@ test('α・Ζ は耐久無限:玉が当たっても減らず、ほかの道で�
   expect(r.kinds).toEqual(['alpha', 'zeta']);
   expect(r.hp2).toEqual([100, 100]);
 });
+
+test('逆転モード:自分のゴールに入った点が少ない人の勝ち。CPU も向きを逆に考え、同じ種なら同じ結果', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab;
+    L.ui.cpuN = 0; L.ui.rule.rev = 1; L.ui.rule.flow = ''; L.startMatch(3);
+    const rev = !!L.world.rev, badge = !document.getElementById('revBadge').hidden;
+    L.world.tally[0] = 5; L.world.tally[1] = 2; L.world.tally[2] = 9;
+    const win = L.winners();
+    L.exitMatch(); L.ui.rule.rev = 0; L.startMatch(3); const rev0 = !!L.world.rev; L.world.tally[0] = 5; L.world.tally[1] = 2; L.world.tally[2] = 9; const win0 = L.winners();
+    const badge0 = !document.getElementById('revBadge').hidden; L.exitMatch();
+    const d1 = L.cpuDuel(4, [0, 0], { pre: false, flow: 'l1g1b8', coins: 0, rev: true }), d2 = L.cpuDuel(4, [0, 0], { pre: false, flow: 'l1g1b8', coins: 0, rev: true });
+    return { rev, badge, win, rev0, win0, badge0, same: JSON.stringify(d1) === JSON.stringify(d2) };
+  });
+  expect(r.rev).toBe(true); expect(r.badge).toBe(true);
+  expect(r.win).toEqual([1]);       // いちばん少ない人
+  expect(r.rev0).toBe(false); expect(r.win0).toEqual([2]); expect(r.badge0).toBe(false);
+  expect(r.same).toBe(true);
+});
