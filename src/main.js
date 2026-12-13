@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.22.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.22.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -36,7 +36,8 @@ function initSt(kind,x,y,ex){const g=GIM[kind];return g.init?g.init(x,y,ex):{}}
 /* 部品を作るだけ(番号は -1。盤面には足さない)。盤面に足すのは addPiece だけで、番号(通し番号 nextId)はそこで振る。
    作ったけれど置かなかった部品が番号を進めることはない(下書き・なぞり確認・CPU の候補・置けなかった行動)。w は互換のために残している引数で、使わない */
 function addPiece(w,p){p.id=w.nextId++;w.pieces.push(p);return p}
-const hpMax=k=>GIM[k]&&GIM[k].hp||100;   // ギミックの最大耐久(ふつうは100。トンネルは200)
+const hpMax=k=>GIM[k]&&GIM[k].hp||100;
+const noHurt=p=>!!(p.fix||GIM[p.kind]&&GIM[p.kind].inf);   // 耐久無限:中央のステージギミック(p.fix)か、種類ごとに壊れない物(GIM[k].inf。α・Ζ)   // ギミックの最大耐久(ふつうは100。トンネルは200)
 function makePiece(w,kind,a,x,y,owner,ex){x=Math.round(+x||0);y=Math.round(+y||0);if(GIM[kind].stage)owner=-1;return{id:-1,kind,a:GIM[kind].rot?A120(a):0,x,y,owner,st:initSt(kind,x,y,ex),hp:hpMax(kind)}}
 function makeLine(w,pts,owner){return{id:-1,kind:'line',owner,pts:pts.map(q=>[Math.round(+q[0]||0),Math.round(+q[1]||0)]),hp:pts.slice(1).map(()=>RS.lineHp)}}
 function lenOf(pts){let s=0;for(let i=1;i<pts.length;i++){const dx=pts[i][0]-pts[i-1][0],dy=pts[i][1]-pts[i-1][1];s+=Math.sqrt(dx*dx+dy*dy)}return s}
@@ -125,7 +126,7 @@ const ckey=s=>s.pid*4096+(s.ci!=null?s.ci:4095);
 function jit(b,u,J){if(!(J>0))return;const L=Math.sqrt(b.vx*b.vx+b.vy*b.vy);if(L<1e-9)return;const e=(u*2-1)*J,x=b.vx-b.vy*e,y=b.vy+b.vx*e,L2=Math.sqrt(x*x+y*y);b.vx=x*L/L2;b.vy=y*L/L2}
 function dmg(p,ci,v){if(ci!=null){if(p.hp[ci]>0)p.hp[ci]-=v}else p.hp-=v}
 function hit(w,b,p,s,cx,cy){
-  if(!s.nodmg&&!p.fix)dmg(p,s.ci,b.rock?RS.hitDmg*ROCK_DMG:RS.hitDmg);   // 大岩は玉より大きく削る   // nodmg:耐久をギミック自身が区切りごとに持つもの(蔦)
+  if(!s.nodmg&&!noHurt(p))dmg(p,s.ci,b.rock?RS.hitDmg*ROCK_DMG:RS.hitDmg);   // 大岩は玉より大きく削る   // nodmg:耐久をギミック自身が区切りごとに持つもの(蔦)
   const g=GIM[p.kind];if(g&&g.hit)g.hit(w,b,p,s);
   w.ev.push({t:'hit',pid:p.id,x:cx,v:Math.sqrt(b.vx*b.vx+b.vy*b.vy)});
 }
@@ -211,7 +212,7 @@ function explode(w,b){
     if(isLine(p)){let best=null;for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],c=p.pts[i+1],ex=b.x-a[0],ey=b.y-a[1],lim=R+SEGL+LR+4;if(ex*ex+ey*ey>lim*lim)continue;
         const d=Math.max(0,ptSeg(b.x,b.y,a[0],a[1],c[0],c[1])-LR);if(d<=R){const v=boomDmg(d);if(p.hp[i]-v<=0)broke=true;p.hp[i]-=v;if(!best||v>best.v)best={t:'dmg',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2,v}}}
       if(best)w.ev.push(best)}   /* 線は一番強く当たった所にだけダメージの数字を出す */
-    else{if(p.fix)continue;   // 耐久無限(中央のステージギミック)
+    else{if(noHurt(p))continue;   // 耐久無限(中央のステージギミック・α・Ζ)
       {const g=GIM[p.kind];if(g&&g.hurt){g.hurt(w,p,(x,y,m)=>{const dx=x-b.x,dy=y-b.y,d=Math.max(0,Math.sqrt(dx*dx+dy*dy)-m);return d<=R?boomDmg(d):0});continue}}   // 区切りごとに壊れるギミック(蔦)
       const sh=gimShapes(p);if(!sh.length)continue;let d=1e9;for(const s of sh)d=Math.min(d,Math.max(0,ptShape(b.x,b.y,s)));if(d<=R){const v=boomDmg(d);p.hp-=v;w.ev.push({t:'dmg',x:p.x,y:p.y,v})}}
   }
@@ -241,7 +242,7 @@ function tick(w){
   let ch=false;
   for(const p of w.pieces){
     if(isLine(p)){for(let i=0;i<p.hp.length;i++){const v=p.hp[i];if(v<=0&&v>-999){p.hp[i]=-999;ch=true;const a=p.pts[i],c=p.pts[i+1];w.ev.push({t:'break',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2,p:p.owner,ln:1})}}} /* 線は区切りごとに欠けていく */
-    else if(p.fix)p.hp=hpMax(p.kind);   /* 耐久無限:ほかの道で減っても元に戻す */
+    else if(noHurt(p))p.hp=hpMax(p.kind);   /* 耐久無限:ほかの道で減っても元に戻す */
     else if(p.hp<=0){w.ev.push({t:'break',x:p.x,y:p.y,p:p.owner,big:1});const g=GIM[p.kind];if(g&&g.broke)g.broke(w,p)}   /* ピニャータは中身を出す */
   }
   const n0=w.pieces.length;w.pieces=w.pieces.filter(p=>isLine(p)?p.hp.some(v=>v>0):p.hp>0);
@@ -1775,7 +1776,7 @@ function showRemote(){
     if(!GIM[rc.c.k])return;const cd=candOf({nextId:-1},rc.c,rc.i);remoteObj=buildPiece(cd,PC[rc.i]);remoteObj.upd();remoteObj.g.position.z+=.05;addAim(remoteObj,cd);onTop(remoteObj.g);scene.add(remoteObj.g)}catch(e){remoteObj=null}
 }
 let hoverInfoT=0;
-function hoverInfo(){if(placing()||live||!ui.hover||performance.now()<hoverInfoT)return;hoverInfoT=performance.now()+120;const h=pieceAt(ui.hover);if(!h)return;const p=h.p;setStatus(isLine(p)?`線(${PN[p.owner]}) 耐久 ${p.hp[h.i]}/${RS.lineHp}`:`${nameOf(p.kind)}(${p.owner>=0?PN[p.owner]:'ステージ'}) 耐久 ${p.fix?'無限':p.hp+'/'+hpMax(p.kind)}`,false,true)}
+function hoverInfo(){if(placing()||live||!ui.hover||performance.now()<hoverInfoT)return;hoverInfoT=performance.now()+120;const h=pieceAt(ui.hover);if(!h)return;const p=h.p;setStatus(isLine(p)?`線(${PN[p.owner]}) 耐久 ${p.hp[h.i]}/${RS.lineHp}`:`${nameOf(p.kind)}(${p.owner>=0?PN[p.owner]:'ステージ'}) 耐久 ${noHurt(p)?'無限':p.hp+'/'+hpMax(p.kind)}`,false,true)}
 /* スタンプ:自分が置く番でない間(相手の番・落下中・試合後)、盤面をタップした所に絵文字を貼る。オンラインでは全員に見える。描画だけ */
 const stamps=[];const onTop=g=>g.traverse(o=>{o.renderOrder=10}); // 予測の表示はスタンプより手前
 let stampT=0;

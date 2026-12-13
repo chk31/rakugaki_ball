@@ -1092,3 +1092,17 @@ test('ブラックホール・UFO の玉:首振りと釘の盤面では盤面の
   expect(r.u1.length).toBeGreaterThanOrEqual(5);                     // UFO の玉も盤面の上から
   expect(r.u0.length).toBe(0);                                       // 前のレールはゴールのすぐ上から
 });
+
+test('α・Ζ は耐久無限:玉が当たっても減らず、ほかの道で減っても元に戻って残る', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2);
+    L.put(w, L.makePiece(w, 'alpha', 0, 200, 400, 0), L.makePiece(w, 'zeta', 0, 380, 400, 0));
+    for (let i = 0; i < 6; i++) { L.addBall(w, 200 + (i % 2) * 180, 360, 0, 300); for (let t = 0; t < 40; t++) L.tick(w); }
+    const hp1 = w.pieces.map((p) => p.hp);
+    w.pieces.forEach((p) => { p.hp = -50; }); L.tick(w);
+    return { hp1, kinds: w.pieces.map((p) => p.kind), hp2: w.pieces.map((p) => p.hp) };
+  });
+  expect(r.hp1).toEqual([100, 100]);
+  expect(r.kinds).toEqual(['alpha', 'zeta']);
+  expect(r.hp2).toEqual([100, 100]);
+});

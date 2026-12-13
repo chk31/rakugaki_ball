@@ -14,6 +14,7 @@
      grab(w,b,p,cx,cy) 形に触れた玉をつかむなら true(はね返さない)
      hit(w,b,p,s)    形に当たったとき(得点など)。s は当たった形(区切りごとに耐久を持つものは s に印を付けておく)
      hp              最大耐久(なければ100)
+     inf             1 なら耐久無限(玉・爆発・火で減らない。α・Ζ)
      hurt(w,p,at)    爆発・火・ドリルなどの範囲のダメージを自分で受ける(at(x,y,太さ)=その点へのダメージ)。ないときは中心で受けて耐久が減る
      broke(w,p)      壊れたとき(耐久が0以下になったティックの終わり、取り除く前)。玉やギミックを足してよい
      pass(w,b,p,sh)  通過の判定(sh はいまの当たり判定)。毎サブステップ、玉ごとに盤面の配置順で呼ぶ。true を返すとそれ以降のギミックは見ない
@@ -76,7 +77,7 @@ function vineGen(x,y){const seg=[];for(let k=0;k<VINE_B;k++){let a=Math.floor(k*
     if(dd>VINE_R)break;const c=clampPt(nx,ny);if(Math.abs(c[0]-nx)>1||Math.abs(c[1]-ny)>1)break;seg.push([px,py,nx,ny,Math.round(dd)]);px=nx;py=ny}}return seg}
 /* まわりを壊す共通の道具:at(x,y,太さ) がその点へのダメージ(0 なら届かない)。線は区切りの両端と真ん中、当たり判定のあるギミックは中心で見る。
    区切りごとに壊れるギミック(蔦)は自分の hurt で受ける。self は壊さない */
-function wreck(w,self,at){for(const q of w.pieces){if(q===self||q.fix)continue;
+function wreck(w,self,at){for(const q of w.pieces){if(q===self||noHurt(q))continue;
   if(isLine(q)){for(let i=0;i<q.hp.length;i++){if(q.hp[i]<=0)continue;const a=q.pts[i],c=q.pts[i+1],v=Math.max(at(a[0],a[1],LR),at(c[0],c[1],LR),at((a[0]+c[0])/2,(a[1]+c[1])/2,LR));if(v>0)q.hp[i]-=v}}
   else{const g=GIM[q.kind];if(g&&g.hurt)g.hurt(w,q,at);else if(gimShapes(q).length){const v=at(q.x,q.y,12);if(v>0)q.hp-=v}}}}
 /* 大砲の向き:R120 の番号。上半分(0=右、60=左、90=真上、60〜119 と 0)だけに丸める */
@@ -487,7 +488,7 @@ const GIM={
 
   /* α・Ζ:バンパーと同じくはじく(点は入らない)。同じ玉が、同じ人の α に触れてから Ζ に触れると、その人に50点。
      α を通った記録はやり直しゴール(打ち直し)で消える。同じ人の α と Ζ は AZ_D 以上離して置く */
-  alpha:{name:'α',desc:'バンパーと同じようにはじく(点は入らない)。同じ玉が自分の α → Ζ の順に触れると50点。やり直しゴールで打ち直された玉は α からやり直し。自分の Ζ の近くには置けない。',rot:1,
+  alpha:{name:'α',desc:'バンパーと同じようにはじく(点は入らない)。同じ玉が自分の α → Ζ の順に触れると50点。やり直しゴールで打ち直された玉は α からやり直し。自分の Ζ の近くには置けない。耐久無限で、玉や爆発では壊れない。',inf:1,rot:1,
     fp:p=>GIM.bumper.fp(p),shapes:p=>GIM.bumper.shapes(p),
     hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if(!((b.az|0)&k)){b.az=(b.az|0)|k;w.ev.push({t:'alpha',x:p.x,y:p.y,p:p.owner})}},
     check:(c,part,w)=>azNear(w,c,'zeta')?'自分の Ζ に近すぎます':'',face:azFace('zeta'),faceKey:azKey('zeta'),
@@ -495,7 +496,7 @@ const GIM={
     fx:{alpha(e){floaty(e.x,e.y-26,'α','#ffd23f')},zeta(e){floaty(e.x,e.y-26,'+'+AZ_PT+'!','#ffd23f');boom(e.x,e.y);SFX.play('win',{x:e.x})}},
     hint:'α:同じ玉が α → Ζ で50点',
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><text x="20" y="27" text-anchor="middle" font-size="18" font-weight="900" fill="#fff" stroke="#1d2550" stroke-width="1.5">α</text>`},
-  zeta:{name:'Ζ',desc:'バンパーと同じようにはじく(点は入らない)。自分の α に触れた玉が触れると50点が自分に入る(1回で α の記録は消える)。自分の α の近くには置けない。',rot:1,
+  zeta:{name:'Ζ',desc:'バンパーと同じようにはじく(点は入らない)。自分の α に触れた玉が触れると50点が自分に入る(1回で α の記録は消える)。自分の α の近くには置けない。耐久無限で、玉や爆発では壊れない。',inf:1,rot:1,
     fp:p=>GIM.bumper.fp(p),shapes:p=>GIM.bumper.shapes(p),
     hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if((b.az|0)&k){b.az&=~k;w.tally[p.owner]+=AZ_PT;w.ev.push({t:'zeta',x:p.x,y:p.y,p:p.owner});w.ev.push({t:'score',p:p.owner,v:AZ_PT,x:p.x,y:p.y-24})}},
     check:(c,part,w)=>azNear(w,c,'alpha')?'自分の α に近すぎます':'',face:azFace('alpha'),faceKey:azKey('alpha'),
