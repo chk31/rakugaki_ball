@@ -1093,8 +1093,15 @@ function cpuStrokes(c){const out=[];let left=RS.ink;
   for(const poly of c){if(left<SEGL*2)break;const pts=strokeOf(poly.map(q=>{const z=clampPt(q[0],q[1]);return[Math.round(z[0]),Math.round(z[1])]}),left);if(pts.length<2)continue;out.push(pts);left-=lenOf(pts)}
   return out}
 /* ギミックの候補 [種類,向き,x,y,ex](行動の p と同じ形)。タイプによっては相手の通り道(道の線の少し上)に置いて流れを壊す */
+// 最後のギミックの手番か:この段階のあとにギミックの段階がなく、この段階の最後の回(1人1個の段階なら常に最後)
+function cpuLastG(ph){if(FLOW.slice(ph+1).some(f=>f.k==='place'&&f.what==='g'))return false;const f=FLOW[ph];if(!f||(f.rounds|0)<=1)return true;return!!(match&&match.ph===ph&&(match.round|0)>=f.rounds-1)}
 function cpuGimCand(C){
-  const{Rn,hot,ohot,roads,gx,w,ty}=C,gk=useKinds(w,C.seat);if(!gk.length)return[playKinds(w)[0],0,0,0,null];const kind=gk[Math.floor(Rn()*gk.length)];let h;
+  const{Rn,hot,ohot,roads,gx,w,ty}=C;let gk=useKinds(w,C.seat);if(!gk.length)return[playKinds(w)[0],0,0,0,null];
+  /* α・Ζ は2つそろって初めて点になる:片方を置いていたら、もう片方を優先して選ぶ。最後のギミックの手番では、相方のない α・Ζ を新しく選ばない */
+  const mine=k=>w.pieces.some(p=>p.kind===k&&p.owner===C.seat),hasA=mine('alpha'),hasZ=mine('zeta');
+  if(C.lastG){gk=gk.filter(k=>!(k==='alpha'&&!hasZ)&&!(k==='zeta'&&!hasA));if(!gk.length)return[playKinds(w)[0],0,0,0,null]}   // 残りが相方のない α・Ζ だけなら置かない(置けない候補を返す)
+  const pair=hasA&&!hasZ?'zeta':hasZ&&!hasA?'alpha':null;
+  const kind=pair&&gk.includes(pair)&&Rn()<.85?pair:gk[Math.floor(Rn()*gk.length)];let h;
   if(Rn()<ty.G&&(ohot.length||roads.length)){if(roads.length&&(!ohot.length||Rn()<.5)){const r=roads[Math.floor(Rn()*Rn()*roads.length)],q=r.p.pts[r.i];h=[q[0],q[1]-BR-14]}else h=ohot[Math.floor(Rn()*Rn()*ohot.length)]}
   else h=hot.length?hot[Math.floor(Rn()*Rn()*hot.length)]:[W/2,300];
   const x=Math.round(h[0]+Math.floor(Rn()*31)-15),y=Math.round(h[1]+Math.floor(Rn()*31)-15),a=5*Math.floor(Rn()*24);let ex=null;
@@ -1137,7 +1144,7 @@ function* cpuGen(base,seat,lvI,tyI,what,sk,nd,seeds){
   // 相手の道:ほかの人の線のうち、ほかの人のゴールに入った玉がよく通った点(端は除く)
   const roads=[];for(const p of base.pieces){if(!isLine(p)||p.owner===seat)continue;for(let i=1;i<p.pts.length-1;i++){const v=E.oh.get(heatKey(p.pts[i][0],p.pts[i][1]-BR));if(v)roads.push({p,i,v})}}
   roads.sort((a,b)=>b.v-a.v||a.p.id-b.p.id||a.i-b.i);roads.length=Math.min(roads.length,30);
-  const C={w:base,seat,Rn,hot,ohot,roads,gx:goalMid(base,rev?(lead>=0?lead:(seat+1)%N):seat),ty,lv}   /* 逆転モードは相手(首位)のゴールへ導く線を作る */,make=what==='t'?cpuLineCand:cpuGimCand,mut=what==='t'?cpuLineMut:cpuGimMut,seen=new Set(),sc=[];
+  const C={w:base,seat,Rn,hot,ohot,roads,gx:goalMid(base,rev?(lead>=0?lead:(seat+1)%N):seat),ty,lv,lastG:cpuLastG(sk[1])}   /* 逆転モードは相手(首位)のゴールへ導く線を作る */,make=what==='t'?cpuLineCand:cpuGimCand,mut=what==='t'?cpuLineMut:cpuGimMut,seen=new Set(),sc=[];
   function* score(c){const ps=cpuBuild(base,what,c,seat);if(!ps)return;const key=JSON.stringify(c);if(seen.has(key))return;seen.add(key);
     const wb=cloneWorld(base);for(const p of ps)addPiece(wb,p);const v=val(yield* cpuEvalG(wb,shots,bs,null));sc.push({v,c})}
   if(seeds)for(const c of seeds)yield* score(c);
@@ -1221,7 +1228,7 @@ function cpuStep(t){
    lvs[席]=強さ。opt:{tys:[席]=タイプ, ord:置く順(席の並び。ゴールも左からこの順), pre:false で先読みなし, balls, gap} */
 function cpuDuel(seed,lvs,opt){const F0=FLOW.map(x=>({...x}));setFlow(parseFlow(opt&&opt.flow));try{return cpuDuel0(seed,lvs,opt)}finally{setFlow(F0)}}   // 流れ opt.flow を指定できる(終わったら元に戻す)
 function cpuDuel0(seed,lvs,opt){
-  opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);if(opt.basic)w.kinds=GIM_BASIC;placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||(parseFlow(opt.flow)?[]:[15,30]),tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
+  opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);if(opt.basic)w.kinds=GIM_BASIC;else if(Array.isArray(opt.kinds))w.kinds=GIM_PLAY.filter(k=>opt.kinds.includes(k));if(opt.out)opt.out.w=w;   /* opt.kinds:使えるギミック、opt.out:終わった盤面を受け取る(確かめ用) */placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||(parseFlow(opt.flow)?[]:[15,30]),tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
   const ord0=Array.isArray(opt.ord)&&opt.ord.length===N?opt.ord.slice():[...Array(N).keys()].map(i=>(b+i)%N),ordOf=ph=>ph>DROP1?ord0.slice().reverse():ord0.slice();
   if(ord0.some((v,i)=>v!==i))w.go=ord0.slice();   // ゴールの並びは置く順と同じ
   if(opt.lnc!==false)w.lnc=1;if(opt.rev)w.rev=1;   // opt.rev:逆転モード   // 発射は首振りの発射口と釘(opt.lnc:false で前のレール)

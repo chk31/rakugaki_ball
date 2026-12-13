@@ -1124,3 +1124,16 @@ test('逆転モード:自分のゴールに入った点が少ない人の勝ち�
   expect(r.rev0).toBe(false); expect(r.win0).toEqual([2]); expect(r.badge0).toBe(false);
   expect(r.same).toBe(true);
 });
+
+test('CPU の α・Ζ:最後のギミックの手番では相方のない α・Ζ を置かない。片方を置いたら次はもう片方を選ぶ', async ({ page }) => {
+  test.setTimeout(150_000);
+  const r = await page.evaluate(() => {
+    const L = window.__lab, kinds = (w) => [0, 1].map((s) => w.pieces.filter((p) => p.owner === s && GIM_AZ.includes(p.kind)).map((p) => p.kind).sort().join('+'));
+    const GIM_AZ = ['alpha', 'zeta'], last = [], two = [];
+    for (let seed = 1; seed <= 4; seed++) { const out = {}; L.cpuDuel(seed, [1, 1], { pre: false, flow: 'g1b4', coins: 0, kinds: ['alpha', 'zeta', 'bumper'], out }); last.push(...kinds(out.w)); }
+    for (let seed = 1; seed <= 6; seed++) { const out = {}; L.cpuDuel(seed, [1, 1], { pre: false, flow: 'g1b4g1b4', coins: 0, kinds: ['alpha', 'zeta', 'bumper'], out }); two.push(...kinds(out.w)); }
+    return { last, two };
+  });
+  expect(r.last.every((k) => k === '')).toBe(true);                 // 最後の手番だけなら α・Ζ は置かない
+  expect(r.two.filter((k) => k === 'alpha' || k === 'zeta').length).toBe(0);   // 2回あるときは、片方だけで終わらない
+});
