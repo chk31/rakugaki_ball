@@ -19,6 +19,7 @@
      broke(w,p)      壊れたとき(耐久が0以下になったティックの終わり、取り除く前)。玉やギミックを足してよい
      pass(w,b,p,sh)  通過の判定(sh はいまの当たり判定)。毎サブステップ、玉ごとに盤面の配置順で呼ぶ。true を返すとそれ以降のギミックは見ない
      tick(w,p)       毎ティックの始め(配置順)
+     round(w,p)      ラウンド(玉を落とす段階)の始め(roundStart。ボタンを元に戻す)
      check(c,part)   置けない理由(なければ '')。part は形がまだそろっていない途中の確認
      ready(p)        置ける形がそろっているか(トンネルの出口など)
      reset(p)        状態を戻す(ラボの「状態リセット」)
@@ -415,12 +416,12 @@ const GIM={
     hint:'火炎放射器:向いている方へときどき炎を噴く(炎に入った玉は消える)',
     icon:(c,st)=>`<rect x="3" y="12" width="17" height="15" rx="6" fill="#e8453c" stroke="#1d2550" stroke-width="2.5"/><rect x="19" y="17" width="8" height="5" fill="#b9c2d6" stroke="#1d2550" stroke-width="2"/><path d="M27 19.5 C31 12 37 15 38 19.5 C37 24 31 27 27 19.5 Z" fill="#ff7a1a"/><path d="M28 19.5 C31 16 34 17 35 19.5 C34 22 31 23 28 19.5 Z" fill="#ffe27a"/><rect x="3" y="31" width="24" height="5" rx="2" fill="${c}" ${st}/>`},
 
-  /* カニ:置いた所に潜っていて、次に玉を落とす段階の始め(その盤面で最初にシミュレーションが動いたとき)に1回だけ出てくる。
+  /* カニ:置いた所に潜っていて、玉を落とす段階(ラウンド)の始めごとに、そこから出てくる(round で潜った状態に戻り、最初のティックで出る)。
      重力で落ちて線やギミックの上に乗り、ゆっくり横に歩く(向きを変える時刻は種から)。2秒おきに3つずつ玉を放物線で撃ち出す。
      線の端から落ちることもあり、ゴールの線まで落ちると消える(点は入らない)。出てから CRAB_LIFE で砂に潜って消える(落下を終わらせるため)。
      st.s:0=潜っている 1=歩いている 2=もういない。st.x,st.y,vx,vy,dir:位置と速さと向き、st.t0:出た時刻、st.nt:次に向きを変える時刻、st.nf:次に撃つ時刻 */
-  crab:{name:'カニ',desc:'置いた所に潜っていて、次の落下の始めに1回だけ出てくる。ゆっくり横に歩きながら、2秒おきに玉を3つずつ放物線で撃ち出す。向きを変えるタイミングはランダムで、線の端から落ちることもある。ゴールの線まで落ちると消える(点は入らない)。出てから15秒で砂に潜って消える。',
-    init:(x,y,ex)=>({s:ex&&ex.s===2?2:0,x,y,vx:0,vy:0,dir:1,t0:0,nt:0,nf:0,k:0}),reset(p){Object.assign(p.st,{s:0,x:p.x,y:p.y,vx:0,vy:0,dir:1,t0:0,nt:0,nf:0,k:0})},
+  crab:{name:'カニ',desc:'置いた所に潜っていて、毎ラウンド(落下)の始めにそこから出てくる。ゆっくり横に歩きながら、2秒おきに玉を3つずつ放物線で撃ち出す。向きを変えるタイミングはランダムで、線の端から落ちることもある。ゴールの線まで落ちると消える(点は入らない)。出てから15秒で砂に潜って消える。',
+    init:(x,y,ex)=>({s:ex&&ex.s===2?2:0,x,y,vx:0,vy:0,dir:1,t0:0,nt:0,nf:0,k:0}),reset(p){Object.assign(p.st,{s:0,x:p.x,y:p.y,vx:0,vy:0,dir:1,t0:0,nt:0,nf:0,k:0})},round(w,p){GIM.crab.reset(p)},   // ラウンド(落下)の始めに置いた所へ戻り、また出てくる
     fp:p=>p.st.s===2?[]:[[p.x,p.y,p.x,p.y,CRAB_R+3]],
     shapes:p=>p.st.s===1?[C(p.st.x,p.st.y,CRAB_R,{pid:p.id,nodmg:1})]:[],
     busy:p=>p.st.s===1&&p.hp>0,
@@ -478,11 +479,11 @@ const GIM={
     icon:()=>`<circle cx="20" cy="20" r="15" fill="#ffb3e6" stroke="#e64fb0" stroke-width="2.5"/><path d="M20 30 V10 M13 17 L20 10 L27 17 M13 25 L20 18 L27 25" stroke="#1d2550" stroke-width="3" fill="none" stroke-linecap="round"/>`},
 
   /* UFOボタン:玉が当たると押されて消え、置いた人のゴールの上端のあちこちから、UFO_MIN〜UFO_MAX 個の玉(1点ずつ)を落とす(個数は盤面の種から) */
-  ufo:{name:'UFOボタン',desc:'玉が当たると(1回だけ)、置いた人のゴールの上から5〜10個の玉(1点ずつ)が降ってくる。',
-    init:()=>({used:0}),reset(p){p.st.used=0},
+  ufo:{name:'UFOボタン',desc:'玉が当たると(1ラウンドに1回)、置いた人のゴールの上から5〜10個の玉(1点ずつ)が降ってくる。押されると消え、次のラウンド(落下)の始めに元に戻る。',
+    init:()=>({used:0}),reset(p){p.st.used=0},round(w,p){p.st.used=0},   // ラウンド(落下)の始めに元に戻る
     fp:p=>[[p.x,p.y,p.x,p.y,BTN_R+3]],
-    shapes:p=>[C(p.x,p.y,BTN_R,{pid:p.id})],
-    hit(w,b,p){if(p.st.used)return;p.st.used=1;p.hp=0;const n=UFO_MIN+Math.min(UFO_MAX-UFO_MIN,Math.floor(rng(w.seed,p.id,b.id,77)*(UFO_MAX-UFO_MIN+1)));
+    shapes:p=>p.st.used?[]:[C(p.x,p.y,BTN_R,{pid:p.id})],   // 押されたあとは、次のラウンドまで当たらない
+    hit(w,b,p){if(p.st.used)return;p.st.used=1;const n=UFO_MIN+Math.min(UFO_MAX-UFO_MIN,Math.floor(rng(w.seed,p.id,b.id,77)*(UFO_MAX-UFO_MIN+1)));
       const s=gSlot(w,p.owner),x0=goalX(w.N,s)+BR+3,gw=goalW(w.N)-2*BR-6;
       for(let k=0;k<n;k++){let q;if(w.lnc){const o=dropOver(w,p.owner,p.id,k);q=addBall(w,o[0],o[1]-(k%3)*8,o[2],RS.drop)}else q=addBall(w,Math.round(x0+rng(w.seed,p.id,k,78)*gw),DIVY-24-(k%3)*20,0,RS.drop);q.hs=0}   // 首振りと釘の盤面では盤面の上から(釘で散らばる)
       w.ev.push({t:'ufo',x:p.x,y:p.y,n,gx:goalX(w.N,s)+goalW(w.N)/2,p:p.owner})},
@@ -491,7 +492,7 @@ const GIM={
       const disk=M(new THREE.CylinderGeometry(BTN_R/10*1.15,BTN_R/10*.7,.55,24),ghost?mat:toon('#c9d2e8'),ol);disk.rotation.x=Math.PI/2;piv.add(disk);
       const dome=M(new THREE.SphereGeometry(BTN_R/10*.6,16,10,0,Math.PI*2,0,Math.PI/2),mat,ol);dome.rotation.x=Math.PI/2;dome.position.z=.25;piv.add(dome);
       const lights=[];for(let i=0;i<6;i++){const l=M(new THREE.SphereGeometry(.17,8,6),ghost?mat:toon('#ffd23f'));const a=i*Math.PI/3;l.position.set(Math.cos(a)*BTN_R/10*.95,Math.sin(a)*BTN_R/10*.95,.1);piv.add(l);lights.push(l)}
-      return()=>{const t=performance.now()/1000;piv.rotation.z=t*1.5;piv.position.z=1.3+Math.sin(t*3)*.15;lights.forEach((l,i)=>l.visible=((t*6+i)|0)%2===0)}},
+      return()=>{const t=performance.now()/1000;piv.visible=!p.st.used;piv.rotation.z=t*1.5;piv.position.z=1.3+Math.sin(t*3)*.15;lights.forEach((l,i)=>l.visible=((t*6+i)|0)%2===0)}},
     fx:{ufo(e){boom(e.x,e.y);beam(e.gx,PC[e.p]||'#ffd23f',true);floaty(e.gx,DIVY-60,'UFO! +'+e.n,'#7b5cff');SFX.play('canFire',{x:e.x})}},
     hint:'UFOボタン:当たると自分のゴールに玉が降る',
     icon:(c,st)=>`<ellipse cx="20" cy="24" rx="16" ry="6" fill="#c9d2e8" stroke="#1d2550" stroke-width="2.5"/><path d="M11 22 A9 9 0 0 1 29 22 Z" fill="${c}" ${st}/><circle cx="10" cy="25" r="1.8" fill="#ffd23f"/><circle cx="20" cy="27" r="1.8" fill="#ffd23f"/><circle cx="30" cy="25" r="1.8" fill="#ffd23f"/><path d="M14 31 L11 38 M26 31 L29 38" stroke="#7b5cff" stroke-width="2" opacity=".7"/>`},
@@ -499,16 +500,16 @@ const GIM={
   /* ドリルボタン:玉が当たると押されて消え、真下にゴールまで、玉2つ分の幅(DR_W×2)の穴を掘る(線とギミックを壊す) */
   /* ドリルボタン:当たると(1回だけ)刃が真下へ DR_V px/ティックで進み、通った幅 DR_W の線・ギミックを壊しながらゴールまで掘る。
      st.d=刃の進んだ深さ。掘っている間は盤面の時間を止めない(busy)。刃は玉をはね返すが、壊れない */
-  drill:{name:'ドリルボタン',desc:'玉が当たると(1回だけ)、ドリルが真下にゆっくり進み、ゴールまで玉2つ分の幅の穴を掘る。通り道の線やギミックは壊れる。',
-    init:()=>({used:0,d:0}),reset(p){p.st.used=0;p.st.d=0},
+  drill:{name:'ドリルボタン',desc:'玉が当たると(1ラウンドに1回)、ドリルが真下にゆっくり進み、ゴールまで玉2つ分の幅の穴を掘る。通り道の線やギミックは壊れる。次のラウンド(落下)の始めにボタンに戻る。',
+    init:()=>({used:0,d:0}),reset(p){p.st.used=0;p.st.d=0},round(w,p){p.st.used=0;p.st.d=0},   // used:0=待ち 1=掘っている 2=掘り終わり。ラウンドの始めにボタンに戻る
     fp:p=>[[p.x,p.y,p.x,p.y,BTN_R+3]],
-    shapes:p=>p.st.used?[C(p.x,p.y+p.st.d,BTN_R-2,{pid:p.id,nodmg:1})]:[C(p.x,p.y,BTN_R,{pid:p.id})],
+    shapes:p=>p.st.used===1?[C(p.x,p.y+p.st.d,BTN_R-2,{pid:p.id,nodmg:1})]:p.st.used===2?[]:[C(p.x,p.y,BTN_R,{pid:p.id})],
     hit(w,b,p){if(p.st.used)return;p.st.used=1;w.ev.push({t:'drill',x:p.x,y0:p.y-BTN_R,y1:GOALY})},
-    busy:p=>!!p.st.used&&p.hp>0,
-    tick(w,p){if(!p.st.used||p.hp<=0)return;const x=p.x,y0=p.y-BTN_R,d=Math.min(GOALY-p.y-BTN_R,p.st.d+DR_V),y1=p.y+d+BTN_R;p.st.d=d;
+    busy:p=>p.st.used===1&&p.hp>0,
+    tick(w,p){if(p.st.used!==1||p.hp<=0)return;const x=p.x,y0=p.y-BTN_R,d=Math.min(GOALY-p.y-BTN_R,p.st.d+DR_V),y1=p.y+d+BTN_R;p.st.d=d;
       wreck(w,p,(qx,qy,m)=>Math.abs(qx-x)-m<DR_W&&qy+m>=y0&&qy-m<=y1?999:0);
       if(!(d%24))w.ev.push({t:'drillD',x,y:y1});
-      if(y1>=GOALY){p.hp=0;w.ev.push({t:'drillE',x,y:GOALY})}},
+      if(y1>=GOALY){p.st.used=2;w.ev.push({t:'drillE',x,y:GOALY})}},   // 掘り終わり(消えずに、次のラウンドまで休む)
     view({ol,p,add,mat,ghost,base,cx,cy}){ // 丸いボタンの上にドリルの刃。真下に掘る範囲をうっすら示す
       const piv=add(new THREE.Group());piv.position.z=1;
       const btn=M(new THREE.CylinderGeometry(BTN_R/10,BTN_R/10*1.1,.6,24),mat,ol);btn.rotation.x=Math.PI/2;piv.add(btn);
@@ -516,7 +517,7 @@ const GIM={
       const bit=M(new THREE.ConeGeometry(.75,1.9,6),ghost?mat:toon('#b8c0d8'),ol);spin.add(bit);
       const len=(GOALY-cy)/10,lane=add(new THREE.Mesh(new THREE.PlaneGeometry(DR_W*2/10,len),ghost?base:new THREE.MeshBasicMaterial({color:'#8a5a2b',transparent:true,opacity:.1,depthWrite:false})));lane.position.set(0,-len/2,.07);lane.renderOrder=2;
       return()=>{const t=performance.now()/1000;   // 動き出したら、刃が下を向いて回りながら進む
-        if(p.st.used){spin.rotation.set(0,0,Math.PI);spin.position.set(0,-p.st.d/10-1,1);bit.rotation.y=t*30;btn.scale.z=.4}else bit.rotation.y=t*6}},
+        spin.visible=p.st.used!==2;if(p.st.used===1){spin.rotation.set(0,0,Math.PI);spin.position.set(0,-p.st.d/10-1,1);bit.rotation.y=t*30;btn.scale.z=.4}else if(p.st.used===2)btn.scale.z=.4;else{spin.rotation.set(-Math.PI/2,0,0);spin.position.set(0,0,1.3);btn.scale.z=1;bit.rotation.y=t*6}}},
     fx:{drill(e){boom(e.x,e.y0);floaty(e.x,e.y0-16,'ドリル!','#8a5a2b');SFX.play('boom',{x:e.x})},
       drillD(e){debris(e.x,e.y,'#8a5a2b',3)},drillE(e){debris(e.x,e.y,'#8a5a2b',8);SFX.play('boom',{x:e.x})}},
     hint:'ドリルボタン:当たると真下に穴を掘る',

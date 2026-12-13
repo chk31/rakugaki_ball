@@ -855,8 +855,8 @@ test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の
     return o;
   });
   expect(r.antig[0]).toBeLessThan(r.antig[1] - 200);
-  expect(r.ufo).toEqual([1, true, true, 0]);
-  expect(r.drill).toEqual([true, true, false, true, true, true, true]);
+  expect(r.ufo).toEqual([1, true, true, 1]);   // 押されても盤面に残る(次のラウンドで元に戻る)
+  expect(r.drill).toEqual([true, true, true, true, true, true, true]);   // 掘り終わっても盤面に残る
   expect(r.seed).toEqual([0, true, true, true, true, true]);
   expect(r.hole).toEqual([true, true, 0]);
 });
@@ -1166,9 +1166,36 @@ test('カニ:落下の始めに1回だけ出て、線の上を歩きながら2�
     const a = run([[220, 420], [320, 420]]), b = run([[220, 420], [320, 420]]);
     return { a, same: a.hash === b.hash };
   });
-  expect(r.a.ev.crabIn).toBe(1);        // 1回だけ出る
+  expect(r.a.ev.crabIn).toBe(1);        // 1ラウンドに1回出る
   expect(r.a.ev.crabShot).toBeGreaterThanOrEqual(1);
   expect(r.a.ev.crabOut).toBe(1);       // 端から落ちて消える
   expect(r.a.s).toBe(2);
   expect(r.same).toBe(true);
+});
+
+test('ボタン(UFO・ドリル)はラウンド(落下)の始めに元に戻り、また押せる', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, run = (w, n) => { const ev = []; for (let i = 0; i < n && L.inPlay(w); i++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; } return ev; };
+    const w = L.newWorld(2), u = L.makePiece(w, 'ufo', 0, 200, 400, 1), d = L.makePiece(w, 'drill', 0, 380, 300, 0); L.put(w, u, d);
+    const fire = () => { L.addBall(w, 200, 350, 0, 200); L.addBall(w, 380, 250, 0, 200); return run(w, 3000); };
+    const e1 = fire(), after1 = [u.st.used, d.st.used];
+    const e2 = fire(), still = e2.filter((e) => e.t === 'ufo').length;   // ラウンドの始めを呼ばなければ押せない
+    L.roundStart(w); const reset = [u.st.used, d.st.used, d.st.d];
+    const e3 = fire();
+    return { n1: e1.filter((e) => e.t === 'ufo').length, d1: e1.filter((e) => e.t === 'drill').length, after1, still, reset, n3: e3.filter((e) => e.t === 'ufo').length, d3: e3.filter((e) => e.t === 'drill').length };
+  });
+  expect([r.n1, r.d1]).toEqual([1, 1]);
+  expect(r.after1).toEqual([1, 2]);   // UFO は押された、ドリルは掘り終わり
+  expect(r.still).toBe(0);
+  expect(r.reset).toEqual([0, 0, 0]);
+  expect([r.n3, r.d3]).toEqual([1, 1]);   // 元に戻って、また押せる
+});
+
+test('カニもラウンド(落下)の始めに置いた所へ戻り、また出てくる', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2), c = L.makePiece(w, 'crab', 0, 270, 380, 0); L.put(w, c);
+    const round = () => { L.roundStart(w); L.addBall(w, 500, 40, 0, 60); let n = 0, t = 0; while (L.inPlay(w) && t < 3000) { L.tick(w); t++; n += w.ev.filter((e) => e.t === 'crabIn').length; w.ev.length = 0; } return [n, c.st.s]; };
+    return [round(), round()];
+  });
+  expect(r).toEqual([[1, 2], [1, 2]]);   // 2ラウンドとも出てきて、落ちて消える
 });
