@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.26.1',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.26.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -119,7 +119,7 @@ const PEGS=(()=>{const a=[];[56,76,96].forEach((y,r)=>{for(let x=r%2?40:60;x<=W-
 function dropQ(seed,ph,n,gap,N,lnc){const q=[],off=Math.floor(rng(seed,ph,0,3)*N);for(let i=0;i<n;i++)q.push(lnc?{t:i*gap,l:(i+off)%N}:{t:i*gap,s:Math.min(32,Math.floor(rng(seed,ph,i,1)*33)),d:rng(seed,ph,i,2)<.5?-1:1});return q}
 const fireQ=(w,z)=>z.l!=null?fireL(w,z.l):fire(w,z.s,z.d);
 const fireAny=(w,st,dr)=>w.lnc?fireL(w,st%w.N):fire(w,st,dr);   // CPU の試し打ち:首振りなら段の番号を発射口に読みかえる
-// ラウンド(落下)の始め:ギミックの round を配置順に呼ぶ(ボタンが元に戻る)。試合は startDrop(行動の適用の中)、ラボは撃ち始め、CPU は試し打ちの始め
+// ラウンド(落下)の区切り:ギミックの round を配置順に呼ぶ(ボタン・カニが元に戻る)。落下の終わり endAll(試合・ラボ)と cpuDuel の落下のあとで呼ぶ。CPU の試し打ちは念のため始めにも呼ぶ
 // 1人が試合で置けるギミックの総数(試合の流れのギミックの段階の回数の合計)と、そこから決まる α→Ζ の点(100÷総数を10の位で切り捨て。2つなら50、3つなら30、最低10)
 const gimPer=()=>FLOW.reduce((n,f)=>n+(f.k==='place'&&f.what==='g'?(f.rounds|0):0),0);
 const azPtOf=n=>n<=2?50:Math.max(10,Math.floor(100/n/10)*10);
@@ -735,7 +735,7 @@ function showGuide(){
 const resText=r=>!r?'':r[0]==='g'?PN[+r.slice(1)]+'のゴール':r==='stuck'?'爆発しきって消滅':r==='side'?'やり直しが続いて消滅':'時間切れ';
 
 /* shooting: balls can be fired while others are still falling */
-function ensureLive(){if(!live){if(!match)roundStart(world);   /* ラボ:撃ち始めがラウンドの始め */live={shots:new Map(),before:ui.restore?snap():null,q:[],t:0};guideG.clear();guideKey='';world.done.length=0}}
+function ensureLive(){if(!live){live={shots:new Map(),before:ui.restore?snap():null,q:[],t:0};guideG.clear();guideKey='';world.done.length=0}}
 function fireNow(st,dr,l){const b=l!=null?fireL(world,l):fire(world,st,dr);SFX.play('shoot',{x:b.x});live.shots.set(b.id,{path:[[b.x,b.y]],step:st,dir:dr,l});if(l!=null)lncKick[l]=1;return b}
 const liveBusy=()=>inPlay(world)||(live&&live.q.length>0);
 function liveTick(){live.t++;while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d,z.l)}tick(world);trackShots();if(match&&match.net&&match.dropping&&live.t%30===0)(match.tr||(match.tr=[])).push(ballSum(world))}   // オンラインは0.5秒ごとの玉の様子を覚える(同期ずれの調べ用)
@@ -770,6 +770,7 @@ function settleDone(){
 }
 function endAll(){
   if(live.before){const t=[...world.tally];restoreSnap(live.before);world.tally=t}
+  roundStart(world);   /* ラウンド(落下)の終わり:ボタン・カニを元に戻す(試合では全員が同じ順にここを通り、このあとのハッシュで答え合わせする) */
   live=null;if(tut)tut.at=performance.now()+1600;world.cs=null;ui.ver++;ui.bulk=null;gcache.clear();vcache.key='';drawBulk();refreshUI();
   if(match&&match.dropping){const ph=match.ph;
     if(match.net){const h=syncHash(world);match.mine={ph,h,h0:match.h0,s0:match.s0,s1:stateOf(world),tr:match.tr||[]};window.NET.hash(ph,h,match.h0,match.host?fullOf(world):null);if(match.host)(match.recs||(match.recs={}))[ph]=match.mine;if(!match.host&&!syncFix(ph))match.hold=ph}   // ゲストはホストの結果が届くまで次の行動を適用しない
@@ -1247,8 +1248,8 @@ function cpuDuel0(seed,lvs,opt){
     for(let t=0;t<n;t++){const s=ord[t%ord.length],key=P+':'+t;if(pre[key])continue;pre[key]={g:cpuGen(cloneWorld(w),s,lvs[s],tys[s]|0,FLOW[P].what,[seed,P,t],nd,null),res:undefined}}};
   const think=(ph,t,s,sim,rd)=>{const o={ty:tys[s]|0,nd:nextDrop(ph,ballsOf),pre:pre[ph+':'+t]},t0=performance.now(),r=cpuThinkNow(w,s,lvs[s],FLOW[ph].what,[seed,ph,t+100*(rd|0)],sim,o);if(opt.log)opt.log.push([ph,t,s,o.how,Math.round(performance.now()-t0)]);return r};
   for(let ph=0;ph<FLOW.length;ph++){const f=FLOW[ph];prep(ph);
-    if(f.k==='drop'){roundStart(w);const n=balls[di++]||f.n,q=dropQ(seed,ph,n,gap,N,!!w.lnc);
-      let t=0,k=0;while((k<q.length||inPlay(w))&&t<60000){while(k<q.length&&q[k].t<=t){fireQ(w,q[k]);k++}tick(w);t++;w.ev.length=0;w.done.length=0}continue}
+    if(f.k==='drop'){const n=balls[di++]||f.n,q=dropQ(seed,ph,n,gap,N,!!w.lnc);
+      let t=0,k=0;while((k<q.length||inPlay(w))&&t<60000){while(k<q.length&&q[k].t<=t){fireQ(w,q[k]);k++}tick(w);t++;w.ev.length=0;w.done.length=0}roundStart(w);continue}   // ラウンドの終わりにボタン・カニを戻す
     const ord=ordOf(ph);
     if(f.sim&&opt.simG!==false){   // 同時配置(試合と同じく、被ったら赤い所と被ったギミックを避けて置き直し)
       for(let r=0;r<f.rounds;r++){let who=ord.slice();w.excl=undefined;
@@ -1265,7 +1266,7 @@ const canDrop=()=>!match.net||match.host;
 function matchDrop(){if(!inMatch()||FLOW[match.ph].k!=='drop'||match.dropping||live||!canDrop())return;act({k:'drop',ph:match.ph,by:match.net?match.me:0})}
 function startDrop(){
   match.dropping=true;cancelPend();if(match.net){match.h0=syncHash(world);match.s0=stateOf(world);match.tr=[]}   // 落とす前の盤面のハッシュ(同期ずれのとき、置いた時点でずれていたかを見分ける)
-  roundStart(world);ensureLive();live.before=null;const n=dropN(match.ph),g=match.gap;
+  ensureLive();live.before=null;const n=dropN(match.ph),g=match.gap;
   // 落とす位置は試合の種から決める(同じ種なら同じ位置。行動ログからの再現にも使える)
   for(const z of dropQ(match.seed,match.ph,n,g,world.N,!!world.lnc)){z.t+=live.t;live.q.push(z)}
   if(g===0){while(live.q.length&&live.q[0].t<=live.t){const z=live.q.shift();fireNow(z.s,z.d,z.l)}}

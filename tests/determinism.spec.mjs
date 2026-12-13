@@ -1184,7 +1184,7 @@ test('カニ:落下の始めに1回だけ出て、線の上を歩きながら2�
   expect(r.same).toBe(true);
 });
 
-test('ボタン(UFO・ドリル)はラウンド(落下)の始めに元に戻り、また押せる', async ({ page }) => {
+test('ボタン(UFO・ドリル)はラウンド(落下)の区切りで元に戻り、また押せる', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, run = (w, n) => { const ev = []; for (let i = 0; i < n && L.inPlay(w); i++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; } return ev; };
     const w = L.newWorld(2), u = L.makePiece(w, 'ufo', 0, 200, 400, 1), d = L.makePiece(w, 'drill', 0, 380, 300, 0); L.put(w, u, d);
@@ -1202,7 +1202,7 @@ test('ボタン(UFO・ドリル)はラウンド(落下)の始めに元に戻り�
   expect([r.n3, r.d3]).toEqual([1, 1]);   // 元に戻って、また押せる
 });
 
-test('カニもラウンド(落下)の始めに置いた所へ戻り、また出てくる', async ({ page }) => {
+test('カニもラウンド(落下)の区切りで置いた所へ戻り、また出てくる', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, w = L.newWorld(2), c = L.makePiece(w, 'crab', 0, 270, 380, 0); L.put(w, c);
     const round = () => { L.roundStart(w); L.addBall(w, 500, 40, 0, 60); let n = 0, t = 0; while (L.inPlay(w) && t < 3000) { L.tick(w); t++; n += w.ev.filter((e) => e.t === 'crabIn').length; w.ev.length = 0; } return [n, c.st.s]; };
@@ -1228,4 +1228,16 @@ test('大砲の弾はギミックに20のダメージ。α→Ζ の点は1人が
 test('どのギミックも、名前は短い名前だけ(説明の文が混ざっていない)', async ({ page }) => {
   const bad = await page.evaluate(() => Object.entries(window.__lab.GIM).filter(([, g]) => /[。、]/.test(g.name) || g.name.length > 12).map(([k, g]) => k + ':' + g.name));
   expect(bad).toEqual([]);
+});
+
+test('ボタン・カニはラウンド(落下)の終わりに元に戻る(落とし終わった時点で、もう戻っている)', async ({ page }) => {
+  const r = await page.evaluate(async () => {
+    const L = window.__lab; L.showHome(null); L.world = L.newWorld(2); const w = L.world, u = L.makePiece(w, 'ufo', 0, 203, 400, 0); L.put(w, u); L.changed();
+    L.ui.speed = 0; L.ui.mode = 'pick'; L.ui.pos = 5; L.ui.dir = 1;   // 前のレールの段5から落とす → UFO に当たる
+    let pressed = false; const o = L.GIM.ufo.hit; L.GIM.ufo.hit = function (...a) { pressed = true; return o.apply(this, a); };
+    L.shoot(); L.GIM.ufo.hit = o;
+    return { pressed, used: u.st.used, live: L.world.balls.length };
+  });
+  expect(r.pressed).toBe(true);   // 落下の中で押された
+  expect(r.used).toBe(0);         // 落とし終わった時点で、もう元に戻っている
 });
