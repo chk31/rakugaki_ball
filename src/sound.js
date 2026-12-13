@@ -9,7 +9,7 @@
   let ctx = null, master = null, noiseBuf = null;
   const last = {}, voices = {};
   // 種類ごとの最短間隔(秒)と同時発音数
-  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], ui: [0.04, 2], uiOk: [0.08, 1], uiBack: [0.06, 1], uiTick: [0.03, 2], slow: [1, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
+  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], flame: [0.3, 2], ui: [0.04, 2], uiOk: [0.08, 1], uiBack: [0.06, 1], uiTick: [0.03, 2], slow: [1, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
 
   function init() {
     if (ctx) return ctx;
@@ -183,6 +183,11 @@
     uiTick(t, o) { // 切り替え・選ぶ:カチッ
       tone(o, t, { type: 'square', f0: 1500, dur: 0.025, vol: 0.05 });
       noise(o, t, { dur: 0.02, vol: 0.05, f: 4000, q: 3 });
+    },
+    flame(t, o) { // 火炎放射器:ゴォーッ(低いノイズが立ち上がって、しばらく続く)
+      noise(o, t, { dur: 0.9, vol: 0.32, type: 'lowpass', f: 900, f1: 1600, q: 0.7 });
+      noise(o, t, { dur: 0.6, vol: 0.12, type: 'bandpass', f: 2400, f1: 1200, q: 1.2 });
+      tone(o, t, { type: 'sawtooth', f0: 70, f1: 95, dur: 0.8, vol: 0.08, attack: 0.08 });
     },
     penDown(t, o) { // ペン先を紙に置く:トッ
       noise(o, t, { dur: 0.03, vol: 0.12, f: 1800, q: 2 });

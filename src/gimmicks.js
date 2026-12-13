@@ -63,6 +63,11 @@ const ONI_B=18,ONI_T=150,ONI_ON=50,ONI_L=150,ONI_W=18;     // 鬼の首:頭の�
 const oniOn=t=>t%ONI_T>=ONI_T-ONI_ON;                      // 盤面のティック数 t のとき、火を吹いているか
 const ONI_DMG=1;                                           // 鬼の首の火:火の中の線(区切りごと)とギミックに、毎ティックこれだけダメージ(1回の火で50)
 /* 火の帯に入っている線の区切り・ギミックを焼く。線は区切りの両端と真ん中、ギミックは中心で見る(太さのぶん帯を広げる)。自分自身と、当たり判定のないギミックは焼かない */
+// 火炎放射器の炎の模様(横に流す)。描画だけ。初めて使うときに作る
+let flameTexOniC=null;const flameTexOniGet=()=>{if(flameTexOniC)return flameTexOniC;const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
+  for(let i=0;i<40;i++){const x=Math.random()*256,y=32+(Math.random()-.5)*44,r=8+Math.random()*16,gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,'rgba(255,240,170,.9)');gr.addColorStop(.5,'rgba(255,140,40,.55)');gr.addColorStop(1,'rgba(255,60,20,0)');g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2)}
+  const t=new THREE.CanvasTexture(c);t.wrapS=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;return flameTexOniC=t};
+Object.defineProperty(globalThis,'flameTexOni',{get:flameTexOniGet});
 function oniBurn(w,p){const d=dirOf(p.a),pt={x:0,y:0};wreck(w,p,(x,y,m)=>{pt.x=x;pt.y=y;return inBand(pt,p,d,ONI_L,ONI_W+m)?ONI_DMG:0})}
 const OW_H=26,OW_T=4;                                      // 一方通行の柵:長さの半分、柵の太さ(半分)
 const AG_R=80,AG_K=1.8;                                    // 反重力ゾーン:円の半径、上向きの力(重力の何倍。1より大きいと正味で上向き)
@@ -367,28 +372,40 @@ const GIM={
 
   /* 鬼の首:横顔の石像。向いている方へ、ONI_T ティックごとに ONI_ON ティックのあいだ火を吹く。火(長さ ONI_L、半幅 ONI_W)に入った玉は消え、線とギミックは焼けて耐久が減る。
      火の時刻は盤面のティック数 w.tick で決まる(全員同じ)。本体には当たる */
-  oni:{name:'鬼の首',desc:'2.5秒ごとに、向いている方へ火を吹く。火に入った玉は消え、線やギミックは焼けて少しずつ壊れる。',rot:1,
+  oni:{name:'火炎放射器',desc:'2.5秒ごとに、向いている方へ炎を噴く。炎に入った玉は消え、線やギミックは焼けて少しずつ壊れる。',rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,ONI_B+3]],
     shapes:p=>[C(p.x,p.y,ONI_B,{pid:p.id})],
     tick(w,p){if(w.tick%ONI_T===ONI_T-ONI_ON)w.ev.push({t:'oniFire',x:p.x,y:p.y});if(oniOn(w.tick))oniBurn(w,p)},
     pass(w,b,p){if(!oniOn(w.tick))return false;const d=dirOf(p.a);if(!inBand(b,p,d,ONI_L,ONI_W))return false;b.dead='fire';w.ev.push({t:'vanish',x:b.x,y:b.y,why:'fire',bid:b.id});return true},
-    view({ol,p,add,mat,ghost,base,rz}){ // 石の頭(角・目・口)と、吹く火
-      const piv=add(new THREE.Group());piv.rotation.z=rz;const stone=ghost?mat:toon('#9aa0b5');
-      const head=M(new THREE.SphereGeometry(ONI_B/10,18,12),stone,ol);head.position.z=1.6;head.scale.set(1,.9,.8);piv.add(head);
-      const horn=M(new THREE.ConeGeometry(.45,1.3,10),ghost?mat:toon('#f2e6c8'),ol);horn.position.set(-.4,1.6,2.2);horn.rotation.z=.5;piv.add(horn);
-      const jaw=M(boxGeo(1,.9,.7),mat,ol);jaw.position.set(1.3,-.5,1.4);piv.add(jaw);
-      const eye=M(new THREE.SphereGeometry(.25,10,8),ghost?mat:toon('#ff2a2a'));eye.position.set(.75,.5,2.6);piv.add(eye);
-      const fire=new THREE.Mesh(new THREE.ConeGeometry(ONI_W/10,ONI_L/10,16,1,true),ghost?base:new THREE.MeshBasicMaterial({color:'#ff7a1a',transparent:true,opacity:.75,depthWrite:false,side:THREE.DoubleSide}));
-      fire.rotation.z=Math.PI/2;fire.position.set(ONI_L/20+ONI_B/10*.6,0,1.5);piv.add(fire);
-      const core=new THREE.Mesh(new THREE.ConeGeometry(ONI_W/20,ONI_L/10*.8,12,1,true),ghost?base:new THREE.MeshBasicMaterial({color:'#fff2a0',transparent:true,opacity:.9,depthWrite:false}));core.rotation.z=Math.PI/2;core.position.set(ONI_L/25+ONI_B/10*.6,0,1.55);piv.add(core);
-      const guide=new THREE.Mesh(new THREE.PlaneGeometry(ONI_L/10,ONI_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#ff7a1a',transparent:true,opacity:.12,depthWrite:false}));guide.position.set(ONI_L/20+ONI_B/10*.6,0,.07);guide.renderOrder=2;piv.add(guide);
-      if(ghost){fire.visible=core.visible=false;return}
+    view({ol,p,add,mat,ghost,base,rz}){ // 赤い燃料タンク(ベルト・圧力計)と金属のノズル、先の種火。噴くと3重の炎と流れる炎の模様、火の粉と煙
+      const piv=add(new THREE.Group());piv.rotation.z=rz;const R=ONI_B/10,red=ghost?mat:toon('#e8453c'),steel=ghost?mat:toon('#b9c2d6'),dark=ghost?mat:toon('#3a3f55');
+      const tank=M(new THREE.CylinderGeometry(R*.62,R*.62,R*1.5,20),red,ol);tank.rotation.z=Math.PI/2;tank.position.set(-R*.25,0,1.5);piv.add(tank);
+      for(const sx of[-.55,.15]){const cap=M(new THREE.SphereGeometry(R*.62,16,10),red,ol);cap.scale.set(.35,1,1);cap.position.set(-R*.25+(sx<0?-R*.75:R*.75),0,1.5);if(sx<0)piv.add(cap)}
+      for(const bx of[-.55,.1]){const band=M(new THREE.TorusGeometry(R*.64,.09,8,24),dark);band.rotation.y=Math.PI/2;band.position.set(bx*R,0,1.5);piv.add(band)}
+      const gauge=M(new THREE.CylinderGeometry(.28,.28,.14,16),ghost?mat:white,ol);gauge.rotation.x=Math.PI/2;gauge.position.set(-R*.3,0,1.5+R*.66);piv.add(gauge);
+      const needle=M(boxGeo(.04,.22,.05),dark);needle.position.set(-R*.3,0,1.5+R*.75);piv.add(needle);
+      const pipe=M(new THREE.CylinderGeometry(.22,.22,R*.7,12),steel,ol);pipe.rotation.z=Math.PI/2;pipe.position.set(R*.75,0,1.5);piv.add(pipe);
+      const nozzle=M(new THREE.CylinderGeometry(.42,.28,.7,14),steel,ol);nozzle.rotation.z=-Math.PI/2;nozzle.position.set(R*1.2,0,1.5);piv.add(nozzle);
+      const tip=R*1.55;   // ノズルの先(ここから炎が出る)
+      const pilot=new THREE.Mesh(new THREE.SphereGeometry(.2,10,8),ghost?base:new THREE.MeshBasicMaterial({color:'#6fc8ff',transparent:true,opacity:.9,depthWrite:false}));pilot.position.set(tip+.1,0,1.5);piv.add(pilot);
+      const guide=new THREE.Mesh(new THREE.PlaneGeometry(ONI_L/10,ONI_W*2/10),ghost?base:new THREE.MeshBasicMaterial({color:'#ff7a1a',transparent:true,opacity:.1,depthWrite:false}));guide.position.set(ONI_L/20+tip*.5,0,.07);guide.renderOrder=2;piv.add(guide);
+      if(ghost)return;
+      const L=ONI_L/10-tip*.4,cone=(rad,len,col,op)=>{const m=new THREE.Mesh(new THREE.ConeGeometry(rad,len,18,1,true),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:op,depthWrite:false,side:THREE.DoubleSide}));m.rotation.z=Math.PI/2;m.position.set(tip+len/2,0,1.5);piv.add(m);return m};
+      const outer=cone(ONI_W/10*1.05,L,'#ff4a1f',.7),mid=cone(ONI_W/10*.72,L*.85,'#ff9a1f',.8),core=cone(ONI_W/10*.32,L*.55,'#fff4b0',.95);outer.renderOrder=6;mid.renderOrder=7;core.renderOrder=8;
+      const strip=new THREE.Mesh(new THREE.PlaneGeometry(L,ONI_W*1.8/10),new THREE.MeshBasicMaterial({map:flameTexOni,transparent:true,depthWrite:false}));strip.position.set(tip+L/2,0,2.4);strip.renderOrder=9;piv.add(strip);
+      const flames=[outer,mid,core,strip];let lastSp=0,lastSm=0;const d=dirOf(p.a);
       return()=>{const on=!!live&&oniOn(world.tick),warn=!!live&&!on&&(world.tick%ONI_T)>=ONI_T-ONI_ON-30,t=performance.now()/1000;
-        fire.visible=core.visible=on;if(on){const f=1+Math.sin(t*40)*.06;fire.scale.set(f,1,f);core.scale.set(f,1+Math.sin(t*33)*.05,f)}
-        eye.scale.setScalar(warn||on?1.5+Math.sin(t*30)*.3:1);guide.material.opacity=on?.25:warn?.18:.08}},
-    fx:{oniFire(e){SFX.play('canFire',{x:e.x})}},
-    hint:'鬼の首:向いている方へときどき火を吹く(火に入った玉は消える)',
-    icon:(c,st)=>`<circle cx="15" cy="20" r="10" fill="#9aa0b5" stroke="#1d2550" stroke-width="2.5"/><path d="M11 11 L8 3 L15 9" fill="#f2e6c8" stroke="#1d2550" stroke-width="2"/><circle cx="18" cy="17" r="2" fill="#ff2a2a"/><path d="M25 20 L38 14 L34 20 L38 26 Z" fill="#ff7a1a"/><rect x="3" y="31" width="24" height="5" rx="2" fill="${c}" ${st}/>`},
+        flames.forEach(f=>f.visible=on);
+        if(on){const f=1+Math.sin(t*40)*.07,g=1+Math.sin(t*27+1)*.05;outer.scale.set(f,1,f);mid.scale.set(g,1+Math.sin(t*31)*.04,g);core.scale.set(f,1,f);flameTexOni.offset.x=-(t*2.6)%1;
+          if(t-lastSp>.05){lastSp=t;const u=ONI_B+Math.random()*ONI_L*.95,v=(Math.random()-.5)*ONI_W*1.6;sparks(p.x+d[0]*u-d[1]*v,p.y+d[1]*u+d[0]*v,Math.random()<.5?'#ffd23f':'#ff7a3d',1,6,DEP+1.8)}   // 火の粉
+          if(t-lastSm>.16){lastSm=t;const u=ONI_B+ONI_L*.95;puffs(p.x+d[0]*u,p.y+d[1]*u,d[0]*.5,-d[1]*.5+.3,1)}}   // 先から煙
+        const pk=warn?1.8+Math.sin(t*30)*.4:on?1.2:1+Math.sin(t*9)*.15;pilot.scale.setScalar(pk);pilot.material.color.set(on?'#ffd23f':'#6fc8ff');   // 種火:噴く前は大きく揺れる
+        nozzle.material=warn||on?toon(on?'#ff8a3d':'#ffb36b'):steel;   // 噴く前・噴いている間はノズルが赤熱
+        piv.position.x=warn?Math.sin(t*60)*.06:0;needle.rotation.y=warn||on?-1.1:Math.sin(t*2)*.2;
+        guide.material.opacity=on?.28:warn?.18:.08}},
+    fx:{oniFire(e){SFX.play('flame',{x:e.x})}},
+    hint:'火炎放射器:向いている方へときどき炎を噴く(炎に入った玉は消える)',
+    icon:(c,st)=>`<rect x="3" y="12" width="17" height="15" rx="6" fill="#e8453c" stroke="#1d2550" stroke-width="2.5"/><rect x="19" y="17" width="8" height="5" fill="#b9c2d6" stroke="#1d2550" stroke-width="2"/><path d="M27 19.5 C31 12 37 15 38 19.5 C37 24 31 27 27 19.5 Z" fill="#ff7a1a"/><path d="M28 19.5 C31 16 34 17 35 19.5 C34 22 31 23 28 19.5 Z" fill="#ffe27a"/><rect x="3" y="31" width="24" height="5" rx="2" fill="${c}" ${st}/>`},
 
   /* 一方通行の柵:矢印の向き(棒に垂直)には通り抜けられ、反対から来た玉ははね返す。壊れない */
   oneway:{name:'一方通行の柵',desc:'矢印の向きにだけ通れる柵。反対側から来た玉ははね返す。',rot:1,
