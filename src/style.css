@@ -39,7 +39,7 @@ label.sw i::after{content:"";position:absolute;top:2px;left:2px;width:20px;heigh
 label.sw input:checked+i{background:var(--pink)}
 label.sw input:checked+i::after{left:22px}
 label.sw input:focus-visible+i{outline:3px solid var(--blue);outline-offset:2px}
-@media not all and (any-pointer:coarse){#placeBtn{display:none}}
+@media not all and (any-pointer:coarse){#placeBtn:not(.need){display:none}}   /* マウスだけの端末は、なぞって置くギミック(トンネル)の仮置き中だけ出す */
 .dock{position:absolute;left:50%;bottom:calc(12px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:6px;align-items:center;background:#fff;border:3px solid var(--ink);border-radius:22px;padding:6px;box-shadow:0 5px 0 var(--ink);z-index:4;max-width:calc(100% - 16px)}
 .dk{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:66px;height:58px;border:0;border-radius:14px;background:transparent;font:inherit;font-size:13px;font-weight:800;color:var(--ink);cursor:pointer;padding:0}
 .dk svg{width:28px;height:28px}

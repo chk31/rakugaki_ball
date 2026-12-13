@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.25.3',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.25.4',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -1389,7 +1389,7 @@ function refreshUI(){
   $('restore').checked=ui.restore;$('goalBlk').checked=gbOf(world);$('lncOn').checked=!!world.lnc;$('undo').disabled=match?!ui.draft.length:!undoS.length;$('undo').hidden=mt&&!pen;$('redo').disabled=!redoS.length;
   $('inkOk').hidden=!pen;$('inkOk').disabled=!ui.draft.length||!!live;
   const dropPh=inMatch()&&FLOW[match.ph].k==='drop';$('fabShoot').disabled=ui.bulkRunning;$('fabShoot').hidden=mt&&!(dropPh&&!match.dropping&&canDrop());$('fabShoot').textContent=match?(dropPh?`落とす!×${dropN(match.ph)}`:'撃つ!'):ui.rdOn?`撃つ!×${ui.rdN}`:'撃つ!';$('rdOn').checked=!!ui.rdOn;
-  $('placeBtn').disabled=!(ui.touchPrev&&placing()&&GIM[ui.tool])||!!live;$('placeBtn').hidden=!(placing()&&GIM[ui.tool])||(mt&&!gimT);
+  $('placeBtn').disabled=!(ui.touchPrev&&placing()&&GIM[ui.tool])||!!live;$('placeBtn').classList.toggle('need',isPathTool()&&!!ui.tpath&&ui.tpath.length>1&&!ui.tdrag);$('placeBtn').hidden=!(placing()&&GIM[ui.tool])||(mt&&!gimT);
   const rt=placing()&&!!GIM[ui.tool]&&!!(GIM[ui.tool].rot||GIM[ui.tool].aim);$('rotL').hidden=$('rotR').hidden=!rt;$('rdNO').textContent=ui.rdN+'球';$('rdN').value=ui.rdN;on2('#rdGapSeg button',v=>+v===ui.rdGap);document.querySelectorAll('#wtabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===sheetOpen));
   // 試合では、発射・検証のタブと盤面タブのラボ用の操作を出さない
   for(const k of['shoot','bulk'])document.querySelector(`#wtabs [data-s="${k}"]`).hidden=mt;$('labBoard').hidden=mt;
@@ -1683,8 +1683,8 @@ renderer.domElement.addEventListener('pointerdown',e=>{if(tut&&!live)stopTut();i
 function endTdrag(q,mouse){const st=ui.tdrag;ui.tdrag=null;const pg=pathOf(ui.tool)||{ink:()=>0,min:0,short:''};if(q&&!st.stop){const[x,y]=clampPt(q.x,q.y),n=st.pts.length;strokeEnd(st,x,y,pg.ink());if(st.pts.length>n&&n>1&&validate(world,pathCand(st.pts),true))st.pts.length=n}ui.tpath=st.pts;setHint('');
   if(st.len<pg.min){cancelPend();refreshUI();setStatus(pg.short,true);return}
   const z=st.pts[st.pts.length-1],m=checkAt(z[0],z[1]);
-  if(mouse){if(m){cancelPend();refreshUI();setStatus('置けません:'+m,true);return}tryPlace(z[0],z[1]);return}
-  setTouchPrev(z[0],z[1]);refreshUI();setStatus(m?'置けません:'+m:'「ここに置く」で確定(なぞり直してもOK)',!!m)}
+  if(mouse&&m){cancelPend();refreshUI();setStatus('置けません:'+m,true);return}
+  setTouchPrev(z[0],z[1]);refreshUI();setStatus(m?'置けません:'+m:'「ここに置く」で置く(なぞり直してもOK)',!!m)}   // マウスでも指でも、仮置きにして決定ボタンで置く
 /* 線・トンネルをなぞっている途中で、指が画面の下の端まで来たら、そこで引き終える(盤面の端ぎりぎりの点まで)。
    画面の外へ出ると指の情報が途切れて(pointercancel)、引いた分が消えてしまうため */
 const EDGE_PX=6;
@@ -1695,7 +1695,7 @@ renderer.domElement.addEventListener('pointermove',e=>{if(edgeEnd(e))return;cons
   if(ui.tdrag){if(q&&!ui.tdrag.stop){const[x,y]=clampPt(q.x,q.y);const pg=pathOf(ui.tool),td=ui.tdrag,n=td.pts.length;if(pg&&strokeAdd(td,x,y,pg.ink())&&!td.full){td.full=true;setStatus(pg.full(pg.ink()),true)}
     if(td.pts.length!==n&&n>=1)stopAt(td,Math.max(n,2),pts=>pts.length>1&&gimHit(pathCand(pts)));   // ほかのギミックに重なる直前で止める(線との重なりやはみ出しでは止めず、そのまま伸ばせる)
     ui.tpath=td.pts;ui.hover=q}return}
-  if(e.pointerType==='mouse'){ui.hover=q;ui.touchPrev=null;return}
+  if(e.pointerType==='mouse'){ui.hover=q;if(!(isPathTool()&&ui.tpath&&ui.tpath.length>1))ui.touchPrev=null;return}   // なぞって置くギミックの仮置き中は、マウスを動かしても消さない
   const d=ui.drag;if(!d||!q)return;const dx=q.x-d.sx,dy=q.y-d.sy;if(!d.moved&&dx*dx+dy*dy<64)return;d.moved=true;
   const x=Math.max(2,Math.min(W-2,d.bx+dx)),y=Math.max(GY0-30,Math.min(GYB+30,d.by+dy));const old=ui.touchPrev;setTouchPrev(x,y);
   if(!old||Math.round(old.x)!==Math.round(x)||Math.round(old.y)!==Math.round(y)){const m=checkAt(Math.round(x),Math.round(y));setStatus(m?'置けません:'+m:'「ここに置く」で確定',!!m);refreshUI()}});

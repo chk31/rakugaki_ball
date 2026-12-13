@@ -796,6 +796,8 @@ test('線とトンネルは、ほかのギミックに重なる直前で止ま�
   const line = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'line').map((p) => [p.pts.length, Math.max(...p.pts.map((q) => q[0]))]));
   await setup('tunnel'); const id0 = await page.evaluate(() => window.__lab.world.nextId);
   await drag([[150, 250], [300, 300], [300, 400]]);   // 出口の口がバンパーに重なる所まで
+  expect(await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').length)).toBe(0);   // 引いただけでは置かれない(仮置き)
+  await page.click('#placeBtn');   // 決定(ここに置く)で置く
   // なぞっている間の確かめで盤面の ID の番号を使わない(置いた1つ分だけ進む。進むと玉の ID がずれ、オンラインで同期ずれになっていた)
   expect(await page.evaluate(() => window.__lab.world.nextId)).toBe(id0 + 1);
   const tun = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => [p.st.y2 < 400, p.st.pts.length > 3]));
@@ -804,7 +806,7 @@ test('線とトンネルは、ほかのギミックに重なる直前で止ま�
   expect(tun).toEqual([[true, true]]);
   // トンネルは線では止まらない:縦の線をまたいで、その先まで引ける(止めたことの文字も出さない)
   await page.evaluate(() => { const L = window.__lab, w = L.world; w.pieces.length = 0; L.put(w, L.makeLine(w, L.strokeOf([[300, 200], [300, 450]]), 1)); L.ui.tool = 'tunnel'; L.ui.tab = 'g'; L.changed(); });
-  await drag([[150, 300], [250, 300], [420, 300]]);
+  await drag([[150, 300], [250, 300], [420, 300]]); await page.click('#placeBtn');
   const t2 = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => p.st.x2));
   expect(t2.length).toBe(1); expect(t2[0]).toBeGreaterThan(330);
   expect(await page.locator('body').textContent()).not.toContain('止めました');
@@ -998,7 +1000,10 @@ test('線とトンネルをなぞっている途中で画面の下の端まで�
   // 端に来た時点(指を離す前)で引き終わり、盤面に置かれている
   expect(await drag('pen')).toEqual([false, ['line']]);
   const tun = await drag('tunnel');
-  expect(tun[1]).toEqual(['tunnel']);
+  expect(tun[1]).toEqual([]);   // トンネルは端で引き終えて仮置きになる(決定で置く)
+  expect(await page.evaluate(() => (window.__lab.ui.tpath || []).length > 1)).toBe(true);
+  await page.click('#placeBtn');
+  expect(await page.evaluate(() => window.__lab.world.pieces.map((p) => p.kind))).toEqual(['tunnel']);
 });
 
 test('送風機の風は、線やギミックの裏には届かない', async ({ page }) => {
