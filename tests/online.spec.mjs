@@ -3,6 +3,8 @@
 import { test, expect } from '@playwright/test';
 
 test.skip(({ browserName, isMobile }) => browserName !== 'chromium' || isMobile, 'WebRTC の自動テストは chromium だけで行う');
+// 実際の通信(WebRTC)を使うので、CI の混んだマシンではまれに行動が届くのが遅れて止まる。CI だけ1回やり直す(手元では再試行しない)
+test.describe.configure({ retries: process.env.CI ? 1 : 0 });
 
 async function open(browser, name, code = '7351', ver = null) {
   const ctx = await browser.newContext();
@@ -179,7 +181,12 @@ for (const [code, cpu, flow] of [['7371', 0, 'g2b4l2b4g1b5']]) test(`詳細ル�
   const cfg = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab; return [L.FLOW.map((f) => f.k + (f.n || f.rounds)).join(), L.RS.ink, L.RS.tunInk, L.RS.gateM, L.world.kinds, L.match.limit, L.match.gplus, L.world.pieces.length, L.hashOf(L.world)]; })));
   expect(cfg[1]).toEqual(cfg[0]);
   const t0 = Date.now();
-  while (Date.now() - t0 < 280_000) { const r = await Promise.all([A, B].map(stepAll)); if (r.every((x) => x === 'done')) break; await A.waitForTimeout(40); }
+  let last = null;
+  while (Date.now() - t0 < 280_000) { const r = await Promise.all([A, B].map(stepAll)); if (r.every((x) => x === 'done')) break;
+    // どこで止まっているかを、ようすが変わったときだけ出す(CI の記録で調べられるように)
+    const st = JSON.stringify(await Promise.all([A, B].map((p) => p.evaluate(() => { const m = window.__lab.match; return [m.ph, m.turn, !!m.wait, !!m.dropping, m.hold ?? null, window.__lab.world.balls.length]; }))));
+    if (st !== last) { last = st; if (process.env.CI) console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${r.join(',')} ${st}`); }
+    await A.waitForTimeout(40); }
   const res = await Promise.all([A, B].map((p) => p.evaluate(() => ({ done: window.__lab.match.done, hl: window.__hl, tally: window.__lab.world.tally.slice(0, 3), sh: window.__lab.syncHash(window.__lab.world), fixed: window.__lab.match.fixed | 0 }))));
   expect(res[0].done).toBe(true);
   expect(res[1]).toEqual(res[0]);

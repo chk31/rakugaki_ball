@@ -242,7 +242,7 @@ const GIM={
     cpu:{cand:(C,x,y,Rn)=>({ex:{a:[0,60,70,80,90,100,110][Math.floor(Rn()*7)]}}),tweak(n,Rn){n[4].a=canA(n[4].a+(Rn()<.5?-1:1)*(3+Math.floor(Rn()*8)))}}},
 
   /* 送風機:向いている方向へ、帯の中の玉を押し続ける(玉の速さに毎サブステップ FAN_A×DT を足す)。本体には当たる */
-  fan:{name:'送風機',desc:'向いている方へ風を出し、帯の中の玉を押し続ける。上向きなら玉を持ち上げ、横向きなら流れを曲げる。風は線やギミックの裏には届かない。',rot:1,
+  fan:{name:'送風機',desc:'向いている方へ風を出し、帯の中の玉を押し続ける。上向きなら玉を持ち上げ、横向きなら流れを曲げる。風は線やギミックの裏には届かない。耐久は150(ほかのギミックの1.5倍)。',hp:150,rot:1,
     fp:p=>[[p.x,p.y,p.x,p.y,FAN_R+3]],
     shapes:p=>[C(p.x,p.y,FAN_R,{pid:p.id})],
     pass(w,b,p,sh){if(b.proj)return false;const d=dirOf(p.a);if(inBand(b,p,d,FAN_L,FAN_W)&&!fanBlocked(b,p,d,sh)){b.vx+=d[0]*FAN_A*DT;b.vy+=d[1]*FAN_A*DT}return false},
