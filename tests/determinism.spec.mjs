@@ -1224,3 +1224,8 @@ test('大砲の弾はギミックに20のダメージ。α→Ζ の点は1人が
   expect(r.hp).toBeLessThanOrEqual(80);   // 弾の20(+はね返したときの1)
   expect(r.pts).toEqual({ 'l1g1b4g1l1b4': 50, 'g1b2g1b2g1b2': 30, 'g2b2g2b2': 20 });
 });
+
+test('どのギミックも、名前は短い名前だけ(説明の文が混ざっていない)', async ({ page }) => {
+  const bad = await page.evaluate(() => Object.entries(window.__lab.GIM).filter(([, g]) => /[。、]/.test(g.name) || g.name.length > 12).map(([k, g]) => k + ':' + g.name));
+  expect(bad).toEqual([]);
+});

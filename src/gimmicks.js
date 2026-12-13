@@ -206,7 +206,7 @@ const GIM={
         ctl[0]=[Math.round(ctl[0][0]),Math.round(ctl[0][1])];return['tunnel',0,ctl[0][0],ctl[0][1],{pts:cpuTunPts(ctl)},ctl]}}},
 
   /* 大砲:触れた玉を込め(grab)、CAN_HOLD ティック後に決めた向きへ弾として撃ち出す。弾は線を canBrk 区切りまで壊して突き抜ける */
-  cannon:{name:'大砲ギミックに当たると20のダメージ。',desc:'触れた玉を込めて、決めた向き(上半分)へ撃ち出す。弾は線を3区切りまで壊して突き抜ける。',aim:1,
+  cannon:{name:'大砲',desc:'触れた玉を込めて、決めた向き(上半分)へ撃ち出す。弾は線を3区切りまで壊して突き抜け、ギミックに当たると20のダメージ。',aim:1,
     init:(x,y,ex)=>({a:canA(ex&&ex.a!=null?ex.a:90),load:0,t:0}),
     fp:p=>[[p.x,p.y,p.x,p.y,CAN_R+2]],
     shapes:p=>[C(p.x,p.y,CAN_R,{pid:p.id,can:1})],
