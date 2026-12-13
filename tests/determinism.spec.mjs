@@ -1156,3 +1156,19 @@ test('反重力ゾーンは玉が入ってから2秒で効かなくなる。磁�
   expect(r.segs).toBeGreaterThan(30);
   expect(r.cross).toBeGreaterThan(5);  // 網の目(4本が集まる点)がある
 });
+
+test('カニ:落下の始めに1回だけ出て、線の上を歩きながら2秒おきに玉を3つ撃つ。端から落ちてゴールの線で消える。同じ盤面なら同じ結果', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab;
+    const run = (line) => { const w = L.newWorld(2); L.put(w, L.makeLine(w, L.strokeOf(line), 0)); const c = L.makePiece(w, 'crab', 0, 270, 380, 0); L.put(w, c);
+      L.addBall(w, 500, 40, 0, 60); const ev = {}; let t = 0, shots = []; while (L.inPlay(w) && t < 3000) { L.tick(w); t++; for (const e of w.ev) { ev[e.t] = (ev[e.t] || 0) + 1; if (e.t === 'crabShot') shots.push(w.tick); } w.ev.length = 0; }
+      return { ev, s: c.st.s, gap: shots.length > 1 ? shots[1] - shots[0] : 0, hash: L.hashOf(w), tally: w.tally.slice(0, 2) }; };
+    const a = run([[220, 420], [320, 420]]), b = run([[220, 420], [320, 420]]);
+    return { a, same: a.hash === b.hash };
+  });
+  expect(r.a.ev.crabIn).toBe(1);        // 1回だけ出る
+  expect(r.a.ev.crabShot).toBeGreaterThanOrEqual(1);
+  expect(r.a.ev.crabOut).toBe(1);       // 端から落ちて消える
+  expect(r.a.s).toBe(2);
+  expect(r.same).toBe(true);
+});

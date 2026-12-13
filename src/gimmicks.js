@@ -415,6 +415,36 @@ const GIM={
     hint:'火炎放射器:向いている方へときどき炎を噴く(炎に入った玉は消える)',
     icon:(c,st)=>`<rect x="3" y="12" width="17" height="15" rx="6" fill="#e8453c" stroke="#1d2550" stroke-width="2.5"/><rect x="19" y="17" width="8" height="5" fill="#b9c2d6" stroke="#1d2550" stroke-width="2"/><path d="M27 19.5 C31 12 37 15 38 19.5 C37 24 31 27 27 19.5 Z" fill="#ff7a1a"/><path d="M28 19.5 C31 16 34 17 35 19.5 C34 22 31 23 28 19.5 Z" fill="#ffe27a"/><rect x="3" y="31" width="24" height="5" rx="2" fill="${c}" ${st}/>`},
 
+  /* カニ:置いた所に潜っていて、次に玉を落とす段階の始め(その盤面で最初にシミュレーションが動いたとき)に1回だけ出てくる。
+     重力で落ちて線やギミックの上に乗り、ゆっくり横に歩く(向きを変える時刻は種から)。2秒おきに3つずつ玉を放物線で撃ち出す。
+     線の端から落ちることもあり、ゴールの線まで落ちると消える(点は入らない)。出てから CRAB_LIFE で砂に潜って消える(落下を終わらせるため)。
+     st.s:0=潜っている 1=歩いている 2=もういない。st.x,st.y,vx,vy,dir:位置と速さと向き、st.t0:出た時刻、st.nt:次に向きを変える時刻、st.nf:次に撃つ時刻 */
+  crab:{name:'カニ',desc:'置いた所に潜っていて、次の落下の始めに1回だけ出てくる。ゆっくり横に歩きながら、2秒おきに玉を3つずつ放物線で撃ち出す。向きを変えるタイミングはランダムで、線の端から落ちることもある。ゴールの線まで落ちると消える(点は入らない)。出てから15秒で砂に潜って消える。',
+    init:(x,y,ex)=>({s:ex&&ex.s===2?2:0,x,y,vx:0,vy:0,dir:1,t0:0,nt:0,nf:0,k:0}),reset(p){Object.assign(p.st,{s:0,x:p.x,y:p.y,vx:0,vy:0,dir:1,t0:0,nt:0,nf:0,k:0})},
+    fp:p=>p.st.s===2?[]:[[p.x,p.y,p.x,p.y,CRAB_R+3]],
+    shapes:p=>p.st.s===1?[C(p.st.x,p.st.y,CRAB_R,{pid:p.id,nodmg:1})]:[],
+    busy:p=>p.st.s===1&&p.hp>0,
+    tick(w,p){const st=p.st;if(st.s===2||p.hp<=0)return;
+      if(st.s===0){st.s=1;st.x=p.x;st.y=p.y;st.vx=0;st.vy=0;st.t0=w.tick;st.dir=rng(w.seed,p.id,1,91)<.5?-1:1;st.nt=w.tick+crabTurn(w,p,0);st.nf=w.tick+CRAB_FIRE;w.ev.push({t:'crabIn',x:st.x,y:st.y});return}
+      if(w.tick-st.t0>=CRAB_LIFE){st.s=2;w.ev.push({t:'crabOut',x:st.x,y:st.y,dig:1});return}   // 寿命:砂に潜って消える
+      if(w.tick>=st.nt){st.dir=-st.dir;st.k++;st.nt=w.tick+crabTurn(w,p,st.k)}   // ランダムな切り返し
+      if(w.tick>=st.nf){st.nf=w.tick+CRAB_FIRE;for(let i=0;i<3;i++){const u=rng(w.seed,p.id,st.nf*3+i,92),v=rng(w.seed,p.id,st.nf*3+i,93),b=addBall(w,Math.round(st.x+(i-1)*12),Math.round(st.y-CRAB_R-BR-2),(i-1)*170+(u-.5)*60,-(480+v*80));b.hs=0}
+        w.ev.push({t:'crabShot',x:st.x,y:st.y})}
+      const sh=shapesNow(w);for(let k=0;k<SUB;k++){if(crabStep(w,p,sh)){st.s=2;w.ev.push({t:'crabOut',x:st.x,y:GOALY});return}}},
+    view({ol,p,add,mat,ghost}){ // 潜っている間は砂の山と目。出ると赤いカニ(はさみ・足)が歩く
+      const red=ghost?mat:toon('#ff5a4a'),mound=add(M(new THREE.SphereGeometry(1.3,16,10),ghost?mat:toon('#e9cf8f'),ol));mound.scale.set(1,1,.35);mound.position.z=.3;
+      const eyes=[];for(const s of[-1,1]){const e=M(new THREE.SphereGeometry(.22,10,8),ghost?mat:white,ol);e.position.set(s*.35,.2,.9);add(e);eyes.push(e)}
+      const crab=add(new THREE.Group());const body=M(new THREE.SphereGeometry(CRAB_R/10,18,12),red,ol);body.scale.set(1.25,.8,.7);body.position.z=1.2;crab.add(body);
+      for(const s of[-1,1]){const st2=M(new THREE.CylinderGeometry(.07,.07,.5,6),red);st2.position.set(s*.4,.55,1.6);crab.add(st2);const e=M(new THREE.SphereGeometry(.2,10,8),ghost?mat:white,ol);e.position.set(s*.4,.8,1.8);crab.add(e)}
+      const claws=[];for(const s of[-1,1]){const g=new THREE.Group();g.position.set(s*1.75,.45,1.3);const c=M(new THREE.SphereGeometry(.5,12,8),red,ol);c.scale.set(1,.75,.6);g.add(c);const cut=M(boxGeo(.5,.12,.4),ghost?mat:toon('#c73a2e'));cut.position.set(s*.25,.1,0);g.add(cut);crab.add(g);claws.push(g)}
+      const legs=[];for(const s of[-1,1])for(let j=0;j<3;j++){const l=M(new THREE.CylinderGeometry(.08,.08,.8,6),red);l.position.set(s*(1+j*.12),-.45-j*.15,1.1);l.rotation.z=s*(.9+j*.2);crab.add(l);legs.push(l)}
+      if(ghost){crab.visible=false;return}
+      return()=>{const st=p.st,t=performance.now()/1000;mound.visible=st.s===0;eyes.forEach(e=>{e.visible=st.s===0;e.position.z=.9+Math.sin(t*3)*.05});crab.visible=st.s===1;
+        if(st.s===1){crab.position.set((st.x-p.x)/10,-(st.y-p.y)/10,0);crab.rotation.z=Math.sin(t*10)*.05;legs.forEach((l,i)=>{l.rotation.x=Math.sin(t*14+i*1.3)*.5});claws.forEach((g,i)=>{g.rotation.z=Math.sin(t*6+i)*.2})}}},
+    fx:{crabIn(e){puffs(e.x,e.y,0,.4,4);SFX.play('tunOut',{x:e.x})},crabShot(e){sparks(e.x,e.y-20,'#ff9a8a',5,10);SFX.play('shoot',{x:e.x})},crabOut(e){puffs(e.x,e.y,0,.5,e.dig?6:3);SFX.play('vanish',{x:e.x})}},
+    hint:'カニ:置いた所に潜り、次の落下の始めに出てきて歩きながら玉を撃つ',
+    icon:(c,st)=>`<ellipse cx="20" cy="22" rx="11" ry="7" fill="#ff5a4a" stroke="#1d2550" stroke-width="2.5"/><circle cx="7" cy="14" r="4" fill="#ff5a4a" stroke="#1d2550" stroke-width="2"/><circle cx="33" cy="14" r="4" fill="#ff5a4a" stroke="#1d2550" stroke-width="2"/><circle cx="16" cy="13" r="2" fill="#fff" stroke="#1d2550" stroke-width="1.5"/><circle cx="24" cy="13" r="2" fill="#fff" stroke="#1d2550" stroke-width="1.5"/><path d="M10 28 L6 33 M14 29 L12 34 M30 28 L34 33 M26 29 L28 34" stroke="#1d2550" stroke-width="2"/><rect x="3" y="35" width="24" height="4" rx="2" fill="${c}" ${st}/>`},
+
   /* 一方通行の柵:矢印の向き(棒に垂直)には通り抜けられ、反対から来た玉ははね返す。壊れない */
   oneway:{name:'一方通行の柵',desc:'矢印の向きにだけ通れる柵。反対側から来た玉ははね返す。',rot:1,
     fp(p){const d=dirOf(p.a);return[[p.x-d[0]*OW_H,p.y-d[1]*OW_H,p.x+d[0]*OW_H,p.y+d[1]*OW_H,6]]},
@@ -565,6 +595,19 @@ function fanReach(p){if(typeof world==='undefined'||!world.pieces.includes(p))re
 function dropOver(w,seat,a,b){const s=gSlot(w,seat),gw=goalW(w.N),cx=goalX(w.N,s)+gw/2;
   if(!w.lnc)return[Math.round(cx),RAILY,0];
   const x=Math.round(Math.max(BR+4,Math.min(W-BR-4,cx+(rng(w.seed,a,b,81)-.5)*gw*1.5)));return[x,38,(rng(w.seed,a,b,82)*2-1)*RS.inherit*1.4]}
+// カニ:半径、歩く速さ(px/秒)、撃つ間隔、寿命(ティック)
+const CRAB_R=14,CRAB_V=35,CRAB_FIRE=120,CRAB_LIFE=900;
+const crabTurn=(w,p,k)=>60+Math.floor(rng(w.seed,p.id,k,90)*181);   // 次に向きを変えるまで(1〜4秒)
+/* カニを1サブステップ動かす:重力で落ち、線やギミックに当たれば押し返して、上に乗っていれば横に歩く。盤面の左右の端で向きを変える。
+   ゴールの線より下まで落ちたら true(消える) */
+function crabStep(w,p,sh){const st=p.st,R=CRAB_R;st.vy=Math.min(700,st.vy+RS.g*DT);let ground=false;
+  st.x+=st.vx*DT;st.y+=st.vy*DT;
+  for(const s of sh){if(s.pid===p.id)continue;let cx,cy;if(s.k===0){cx=s.x;cy=s.y}else{const c=closest(st.x,st.y,s.ax,s.ay,s.bx,s.by);cx=c[0];cy=c[1]}
+    const dx=st.x-cx,dy=st.y-cy,d2=dx*dx+dy*dy,RR=s.r+R;if(d2>=RR*RR)continue;const d=Math.sqrt(d2);let nx=0,ny=-1;if(d>1e-9){nx=dx/d;ny=dy/d}
+    st.x=cx+nx*RR;st.y=cy+ny*RR;const vn=st.vx*nx+st.vy*ny;if(vn<0){st.vx-=vn*nx;st.vy-=vn*ny}if(ny<-.5)ground=true}
+  const l=xL(st.y)+R,r=xR(st.y)-R;if(st.x<l){st.x=l;st.dir=1}else if(st.x>r){st.x=r;st.dir=-1}
+  if(ground)st.vx=st.dir*CRAB_V;   // 乗っている間は横に歩く(落ちている間は勢いのまま)
+  return st.y>GOALY}
 const inBand=(b,p,d,L,hw)=>{const rx=b.x-p.x,ry=b.y-p.y,u=rx*d[0]+ry*d[1],v=-rx*d[1]+ry*d[0];return u>0&&u<L&&v<hw&&v>-hw};
 // ギミックの共通の入口(定義にないフックは何もしない)
 const gReady=p=>{const g=GIM[p.kind];return!g||!g.ready||g.ready(p)};
