@@ -9,7 +9,7 @@
   let ctx = null, master = null, noiseBuf = null;
   const last = {}, voices = {};
   // 種類ごとの最短間隔(秒)と同時発音数
-  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], slow: [1, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
+  const LIMIT = { goal: [0.05, 4], bumper: [0.04, 3], boom: [0.06, 3], break: [0.05, 3], hit: [0.025, 4], scratch: [0.02, 6], penDown: [0.05, 1], ui: [0.04, 2], uiOk: [0.08, 1], uiBack: [0.06, 1], uiTick: [0.03, 2], slow: [1, 1], penUp: [0.05, 1], shoot: [0.03, 3], place: [0.05, 2], erase: [0.05, 2], bad: [0.25, 1], vanish: [0.1, 2], gate: [0.04, 3], tunIn: [0.05, 2], tunOut: [0.05, 2], canIn: [0.05, 2], canFire: [0.06, 2], win: [1, 1], myturn: [0.5, 1], turn: [0.3, 1], tick: [0.3, 1], timeup: [0.5, 1], stamp: [0.08, 3] };
 
   function init() {
     if (ctx) return ctx;
@@ -169,6 +169,21 @@
       tone(o, t, { type: 'triangle', f0: 520, f1: 90, dur: 0.6, vol: 0.16, attack: 0.03 });
       noise(o, t, { dur: 0.5, vol: 0.1, type: 'lowpass', f: 2400, f1: 200, q: 0.6 });
     },
+    ui(t, o) { // ボタン:ポコッ(短く高い丸い音)
+      tone(o, t, { type: 'sine', f0: 620, f1: 980, dur: 0.07, vol: 0.16 });
+      tone(o, t + 0.012, { type: 'triangle', f0: 1400, dur: 0.035, vol: 0.05 });
+    },
+    uiOk(t, o) { // 決める・始めるボタン:ポコン!(2音で上がる)
+      tone(o, t, { type: 'sine', f0: 660, f1: 990, dur: 0.07, vol: 0.18 });
+      tone(o, t + 0.07, { type: 'sine', f0: 990, f1: 1320, dur: 0.09, vol: 0.16 });
+    },
+    uiBack(t, o) { // もどる・閉じる:ポン(下がる)
+      tone(o, t, { type: 'sine', f0: 760, f1: 420, dur: 0.08, vol: 0.14 });
+    },
+    uiTick(t, o) { // 切り替え・選ぶ:カチッ
+      tone(o, t, { type: 'square', f0: 1500, dur: 0.025, vol: 0.05 });
+      noise(o, t, { dur: 0.02, vol: 0.05, f: 4000, q: 3 });
+    },
     penDown(t, o) { // ペン先を紙に置く:トッ
       noise(o, t, { dur: 0.03, vol: 0.12, f: 1800, q: 2 });
       tone(o, t, { f0: 260, f1: 180, dur: 0.05, vol: 0.08 });
@@ -216,6 +231,21 @@
     // 音の失敗(端末ごとの WebAudio の違い)で、呼んだ側の処理(試合の行動の適用など)が途中で止まらないようにする
     try { const x = +opt.x, o = out(Number.isFinite(x) ? (x / 540 * 2 - 1) * 0.6 : 0); SOUNDS[name](t + 0.005, o, opt); } catch (e) { }
   }
+
+  /* メニューなどのボタンを押したときの音(ゲームの操作とは別に、ここでまとめて鳴らす)。
+     自分で音を出すボタン(確定・撃つ・スタンプ)と、data-sfx="0" の付いた物は鳴らさない。
+     決める・始める(黄色の大きいボタン、.ok)は uiOk、もどる・閉じるは uiBack、切り替え(チェック・選ぶ)は uiTick */
+  const QUIET = '#placeBtn,#inkOk,#fabShoot,#stampPal,#stampPal *,[data-sfx="0"]';
+  addEventListener('click', (e) => {
+    const el = e.target && e.target.closest && e.target.closest('button,a.btn,summary,input[type=checkbox]');
+    if (!el || el.disabled || el.matches(QUIET)) return;
+    if (el.matches('input')) { play('uiTick'); return; }
+    const txt = (el.textContent || '').trim(), lab = el.getAttribute('aria-label') || '';
+    if (/もどる|戻る|閉じる|やめる|キャンセル|✕|×/.test(txt) || /閉じる/.test(lab) || el.dataset.go === 'top' || el.classList.contains('x')) play('uiBack');
+    else if (el.classList.contains('ok') || (el.classList.contains('y') && el.classList.contains('big'))) play('uiOk');
+    else play('ui');
+  }, { capture: true, passive: true });
+  addEventListener('change', (e) => { if (e.target && e.target.matches && e.target.matches('select')) play('uiTick'); }, { capture: true, passive: true });
 
   window.SFX = {
     play,
