@@ -1040,7 +1040,7 @@ test('中央のステージギミック:盤面の真ん中に持ち主なし・�
   expect(r.none).toBe(0);
 });
 
-test('首振りの発射口と釘:同じ盤面なら同じ結果(基準値と一致)。盤面コードに残り、試合では初めから使う', async ({ page }) => {
+test('首振りの発射口と釘:同じ盤面なら同じ結果(基準値と一致)。盤面コードに残り、試合ではいつも使う', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab;
     const once = () => {
@@ -1052,8 +1052,8 @@ test('首振りの発射口と釘:同じ盤面なら同じ結果(基準値と一
     const a = once(), b = once();
     const w = L.newWorld(3); w.lnc = 1; const back = L.decode(L.encode(w, [0, 1])).w;
     const angles = [0, 40, 75, 120].map((tk) => { const v = L.newWorld(2); v.tick = tk; return L.lncA(v, 0); });
-    L.ui.rule.lnc = 1; L.startMatch(2); const m1 = !!L.world.lnc;
-    L.ui.rule.lnc = 0; L.startMatch(2); const m0 = !!L.world.lnc; L.ui.rule.lnc = 1;
+    L.startMatch(2); const m1 = !!L.world.lnc; L.exitMatch();
+    const m0 = !!L.newWorld(2).lnc;   // 前のレールの盤面(ラボ・基準値)は lnc なし
     return { a, same: JSON.stringify(a) === JSON.stringify(b), code: !!back.lnc, hdiff: L.hashOf(w) !== L.hashOf(L.newWorld(3)), angles, m1, m0 };
   });
   expect(r.same).toBe(true);
