@@ -10,6 +10,7 @@ async function open(browser, name, code = '7351', ver = null) {
   if (process.env.THREE_LOCAL) await page.route(/three\.min\.js/, (r) => r.fulfill({ path: process.env.THREE_LOCAL, contentType: 'application/javascript' }));
   if (process.env.PEER_LOCAL) await page.route(/peerjs\.min\.js/, (r) => r.fulfill({ path: process.env.PEER_LOCAL, contentType: 'application/javascript' }));
   await page.addInitScript(() => { window.__peerOpts = { host: '127.0.0.1', port: 9000, path: '/', secure: false, config: { iceServers: [] } }; });
+  if (process.env.THROTTLE) { const c = await ctx.newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate', { rate: +process.env.THROTTLE }); }
   await page.goto('/');
   await page.waitForFunction(() => !!window.__lab);
   if (ver) await page.evaluate((v) => { window.NET.ver = v; }, ver);   // 古い版のまね
@@ -119,10 +120,13 @@ test('オンラインに CPU を入れられる:人2人+CPU1人の試合が最�
   const info = await Promise.all([A, B].map((p) => p.evaluate(() => ({ N: window.__lab.world.N, cpu: window.__lab.match.cpu.slice(), names: window.__lab.match.names.slice() }))));
   expect(info[0].N).toBe(3); expect(info[1]).toEqual(info[0]);
   expect(info[0].cpu.filter(Boolean).length).toBe(1);
-  const t0 = Date.now();
-  while (Date.now() - t0 < 180_000) {
+  const t0 = Date.now();let last = null;
+  while (Date.now() - t0 < 170_000) {
     const r = await Promise.all([A, B].map(step));
     if (r.every((x) => x === 'done')) break;
+    // どこで止まっているかを、ようすが変わったときだけ出す(CI の記録で調べられるように)
+    const st = JSON.stringify(await Promise.all([A, B].map((p) => p.evaluate(() => { const m = window.__lab.match; return [m.ph, m.turn, !!m.wait, !!m.dropping, m.hold ?? null, window.__lab.world.balls.length, (m.plans || []).map((v) => v === undefined ? 'u' : v === null ? 'n' : 'p').join('')]; }))));
+    if (st !== last) { last = st; if (process.env.CI) console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${r.join(',')} ${st}`); }
     await A.waitForTimeout(50);
   }
   const res = await Promise.all([A, B].map((p) => p.evaluate(() => { const L = window.__lab, cs = L.match.cpu.indexOf(true); return { done: L.match.done, hash: L.hashOf(L.world), tally: L.world.tally.slice(0, 3), cpuLines: L.world.pieces.filter((q) => q.owner === cs && q.kind === 'line').length, cpuPut: Object.values(L.match.reveals).some((v) => [v, ...(v.more || [])].some((x) => x.put.includes(cs))), sh: L.syncHash(L.world), fixed: L.match.fixed | 0 }; })));
