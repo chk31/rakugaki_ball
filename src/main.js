@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.25.4',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.26.0',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -83,7 +83,8 @@ const playKinds=w=>w.kinds||GIM_PLAY;   // 試合で置けるギミック(基本
 /* 同時配置で被ったあとの置き直し:w.excl={c:[除外する場所のカプセル],ban:{席:[もう置けない種類]}}。置き直しが終われば消す */
 const EXCL_R=90;   // 被った場所のまわりを、これだけ広げて除外する
 const banned=(w,seat,k)=>!!(w.excl&&w.excl.ban[seat]&&w.excl.ban[seat].includes(k));
-const useKinds=(w,seat)=>playKinds(w).filter(k=>!banned(w,seat,k));   // その人がいま置けるギミック
+const azHas=(w,seat,k)=>(k==='alpha'||k==='zeta')&&w.pieces.some(q=>q.kind===k&&q.owner===seat);   // α・Ζ は1人1つずつまで
+const useKinds=(w,seat)=>playKinds(w).filter(k=>!banned(w,seat,k)&&!azHas(w,seat,k));   // その人がいま置けるギミック
 const exclKey=w=>w.excl?JSON.stringify(w.excl):'';
 
 function gimShapes(p){const g=GIM[p.kind];return g&&g.shapes?g.shapes(p):[]}   // ゲート・トンネルは当たり判定なし(通過で反応する)
@@ -100,7 +101,7 @@ function newWorld(N){return{N:N||2,shift:0,pieces:[],nextId:1,balls:[],tally:new
    (浅い写しだと、状態の中の配列を書き換えるギミックを足したとき、先読みが本物の盤面を書き換えて端末ごとにずれる) */
 const dcopy=v=>Array.isArray(v)?v.map(dcopy):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).map(k=>[k,dcopy(v[k])])):v;
 const copyPiece=dcopy;
-function cloneWorld(w){return{lnc:w.lnc,rev:w.rev,gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
+function cloneWorld(w){return{lnc:w.lnc,rev:w.rev,azPt:w.azPt,gc:w.gc?w.gc.slice():undefined,N:w.N,shift:w.shift,go:w.go&&w.go.slice(),kinds:w.kinds&&w.kinds.slice(),excl:w.excl&&dcopy(w.excl),gb:w.gb,pieces:w.pieces.map(copyPiece),nextId:w.nextId,balls:[],tally:[...w.tally],ev:[],done:[],tick:w.tick|0,shot:0,seed:w.seed,cs:null}}   // ティック数も引き継ぐ(鬼の首の火の時刻を予測と同じにする)
 const pById=(w,id)=>w.pieces.find(p=>p.id===id);
 function rng(seed,a,b,c){let h=(seed^Math.imul(a|0,0x9E3779B1)^Math.imul(b|0,0x85EBCA77)^Math.imul(c|0,0xC2B2AE3D))|0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);h^=h>>>16;return(h>>>0)/4294967296}
 function addBall(w,x,y,vx,vy){const b={id:w.nextId++,x,y,vx,vy,age:0,boom:0,hs:0,hx:new Float64Array(241),hy:new Float64Array(241),pt:[],ct:[],got:[],bg:[],val:1,held:0,proj:0,tun:null,tn:0,nc:0,brk:0,dead:null};w.balls.push(b);return b}
@@ -119,6 +120,9 @@ function dropQ(seed,ph,n,gap,N,lnc){const q=[],off=Math.floor(rng(seed,ph,0,3)*N
 const fireQ=(w,z)=>z.l!=null?fireL(w,z.l):fire(w,z.s,z.d);
 const fireAny=(w,st,dr)=>w.lnc?fireL(w,st%w.N):fire(w,st,dr);   // CPU の試し打ち:首振りなら段の番号を発射口に読みかえる
 // ラウンド(落下)の始め:ギミックの round を配置順に呼ぶ(ボタンが元に戻る)。試合は startDrop(行動の適用の中)、ラボは撃ち始め、CPU は試し打ちの始め
+// 1人が試合で置けるギミックの総数(試合の流れのギミックの段階の回数の合計)と、そこから決まる α→Ζ の点(100÷総数を10の位で切り捨て。2つなら50、3つなら30、最低10)
+const gimPer=()=>FLOW.reduce((n,f)=>n+(f.k==='place'&&f.what==='g'?(f.rounds|0):0),0);
+const azPtOf=n=>n<=2?50:Math.max(10,Math.floor(100/n/10)*10);
 function roundStart(w){for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.round)g.round(w,p)}}
 function fire(w,step,dir){const b=addBall(w,30+15*step,RAILY,dir*RS.inherit,RS.drop);w.shot=b.id;return b}
 function inPlay(w){if(w.balls.length)return true;for(const p of w.pieces){const g=GIM[p.kind];if(g&&g.busy&&g.busy(p))return true}return false}   // 動いているギミック(掘っているドリル)があれば、玉がなくても盤面の時間を進める
@@ -159,10 +163,13 @@ function bigBalls(a,c,dx,dy,d2){const ra=rb(a),rc=rb(c),R=ra+rc;if(d2>=R*R||d2<1
   a.x-=nx*o*mc/(ma+mc);a.y-=ny*o*mc/(ma+mc);c.x+=nx*o*ma/(ma+mc);c.y+=ny*o*ma/(ma+mc);
   const vr=(c.vx-a.vx)*nx+(c.vy-a.vy)*ny;if(vr<0){const j=-(1+RS.eBall)*vr/(1/ma+1/mc);a.vx-=j/ma*nx;a.vy-=j/ma*ny;c.vx+=j/mc*nx;c.vy+=j/mc*ny}}
 /* 大砲の弾:線は触れたそばから区切りごと壊して突き抜ける。それ以外(ギミック・仕切り・外壁)に当たったら普通の玉に戻る */
+const CAN_GDMG=20;   // 大砲の弾がギミックに当たったときのダメージ(v0.26.0)
 function projStep(w,b,shapes){
   for(const p of w.pieces){if(!isLine(p))continue;for(let i=0;i<p.hp.length;i++){if(p.hp[i]<=0)continue;const a=p.pts[i],c=p.pts[i+1],ex=b.x-a[0],ey=b.y-a[1];if(ex*ex+ey*ey>40*40)continue;
     if(ptSeg(b.x,b.y,a[0],a[1],c[0],c[1])<BR+LR){p.hp[i]=0;w.ev.push({t:'blast',x:(a[0]+c[0])/2,y:(a[1]+c[1])/2});if(++b.brk>=RS.canBrk){b.proj=0;return}}}}
-  for(const s of shapes){if(s.ci!=null)continue;if(b.x+BR<s.x0||b.x-BR>s.x1||b.y+BR<s.y0||b.y-BR>s.y1)continue;if(s.pid===b.nc)continue;if(ptShape(b.x,b.y,s)<BR){b.proj=0;return}}
+  for(const s of shapes){if(s.ci!=null)continue;if(b.x+BR<s.x0||b.x-BR>s.x1||b.y+BR<s.y0||b.y-BR>s.y1)continue;if(s.pid===b.nc)continue;if(ptShape(b.x,b.y,s)<BR){
+    if(s.pid){const q=pById(w,s.pid);if(q&&!isLine(q)&&!noHurt(q)&&!s.nodmg){q.hp-=CAN_GDMG;w.ev.push({t:'dmg',x:q.x,y:q.y,v:CAN_GDMG})}}   // 弾がギミックに当たると CAN_GDMG のダメージ(そのあとはふつうの玉)
+    b.proj=0;return}}
   if(b.x<xL(b.y)+BR||b.x>xR(b.y)-BR||b.y<BR)b.proj=0;
 }
 /* 左右の壁(斜め)。内向きの法線 n に沿って押し戻し、法線方向の速さを反発係数で返す */
@@ -904,7 +911,7 @@ function startMatch(N,cfg){
   {const po=validOrd(cfg.po,cfg.N);match.ord0=po&&(cfg.net?po.map(id=>seat[id]):po)}
   // ゴールの並びは置く順と同じ(左から1番目に置く人、2番目に置く人…)。席の順のままなら持たない(盤面のハッシュを変えない)
   {const g=phaseOrder(0);if(g.some((v,i)=>v!==i))world.go=g}
-  world.lnc=1;if(cfg.rev)world.rev=1;   /* 試合はいつも首振りの発射口と釘(前のレールはラボの盤面タブでだけ切り替えられる) */   // 逆転モード:自分のゴールに入った点が少ない人の勝ち(勝ち方だけを変え、玉の動きは同じ)   // 発射:首振りの発射口と釘(0 なら前の動くレール)
+  world.lnc=1;if(cfg.rev)world.rev=1;world.azPt=azPtOf(gimPer());   /* α→Ζ の点:1人が置けるギミックの総数で決まる */   /* 試合はいつも首振りの発射口と釘(前のレールはラボの盤面タブでだけ切り替えられる) */   // 逆転モード:自分のゴールに入った点が少ない人の勝ち(勝ち方だけを変え、玉の動きは同じ)   // 発射:首振りの発射口と釘(0 なら前の動くレール)
   placeMid(world,cfg.seed,cfg.mid);   // 中央のステージギミック(コインより先に置く。コインはそこを避ける)
   placeCoins(world,cfg.seed,Math.max(0,Math.min(8,cfg.coins|0)));   // オンラインの指定はネットの番号の並びなので席に直す
   $('mRule').textContent=ruleText(cfg);
@@ -1234,7 +1241,7 @@ function cpuDuel0(seed,lvs,opt){
   opt=opt||{};const N=lvs.length,w=newWorld(N);w.seed=Math.floor(rng(seed,9,0,0)*100000);if(opt.basic)w.kinds=GIM_BASIC;else if(Array.isArray(opt.kinds))w.kinds=GIM_PLAY.filter(k=>opt.kinds.includes(k));if(opt.out)opt.out.w=w;   /* opt.kinds:使えるギミック、opt.out:終わった盤面を受け取る(確かめ用) */placeCoins(w,seed,opt.coins??COIN_N);const b=Math.floor(rng(seed,7,0,0)*N),gap=opt.gap??18,balls=opt.balls||(parseFlow(opt.flow)?[]:[15,30]),tys=opt.tys||[],usePre=opt.pre!==false;let di=0;
   const ord0=Array.isArray(opt.ord)&&opt.ord.length===N?opt.ord.slice():[...Array(N).keys()].map(i=>(b+i)%N),ordOf=ph=>ph>DROP1?ord0.slice().reverse():ord0.slice();
   if(ord0.some((v,i)=>v!==i))w.go=ord0.slice();   // ゴールの並びは置く順と同じ
-  if(opt.lnc!==false)w.lnc=1;if(opt.rev)w.rev=1;   // opt.rev:逆転モード   // 発射は首振りの発射口と釘(opt.lnc:false で前のレール)
+  if(opt.lnc!==false)w.lnc=1;if(opt.rev)w.rev=1;w.azPt=azPtOf(gimPer());   // opt.rev:逆転モード   // 発射は首振りの発射口と釘(opt.lnc:false で前のレール)
   const ballsOf=(k,i)=>balls[k]||FLOW[i].n,pre={};
   const prep=ph=>{if(!usePre)return;const P=cpuPrePh(ph);if(P<0)return;const ord=ordOf(P),n=ord.length*FLOW[P].rounds,nd=nextDrop(P,ballsOf);
     for(let t=0;t<n;t++){const s=ord[t%ord.length],key=P+':'+t;if(pre[key])continue;pre[key]={g:cpuGen(cloneWorld(w),s,lvs[s],tys[s]|0,FLOW[P].what,[seed,P,t],nd,null),res:undefined}}};

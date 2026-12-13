@@ -294,7 +294,8 @@ test('トンネルは向き・形の制限なしで、なぞった長さだけ�
       gateHi: v('gate', 0, 300, 300), gateLo: v('gate', 0, 300, 600),
     };
   });
-  expect([r.up, r.side, r.curve]).toEqual(['', '', '']);
+  expect(r.curve).toBe('');
+  expect(r.up).toContain('出口は入口より下'); expect(r.side).toContain('出口は入口より下');   // v0.26.0:出口は入口より下
   expect(r.long).toContain('長すぎ'); expect(r.short).toContain('短すぎ'); expect(r.overlap).toContain('重なって'); expect(r.out).toContain('はみ出');
   expect(r.fromBelow).toBe(false);
   expect(r.gateHi).toBe(''); expect(r.gateLo).toContain('点線より下');
@@ -806,7 +807,7 @@ test('線とトンネルは、ほかのギミックに重なる直前で止ま�
   expect(tun).toEqual([[true, true]]);
   // トンネルは線では止まらない:縦の線をまたいで、その先まで引ける(止めたことの文字も出さない)
   await page.evaluate(() => { const L = window.__lab, w = L.world; w.pieces.length = 0; L.put(w, L.makeLine(w, L.strokeOf([[300, 200], [300, 450]]), 1)); L.ui.tool = 'tunnel'; L.ui.tab = 'g'; L.changed(); });
-  await drag([[150, 300], [250, 300], [420, 300]]); await page.click('#placeBtn');
+  await drag([[150, 280], [250, 300], [420, 320]]); await page.click('#placeBtn');   // 出口は入口より下
   const t2 = await page.evaluate(() => window.__lab.world.pieces.filter((p) => p.kind === 'tunnel').map((p) => p.st.x2));
   expect(t2.length).toBe(1); expect(t2[0]).toBeGreaterThan(330);
   expect(await page.locator('body').textContent()).not.toContain('止めました');
@@ -927,12 +928,17 @@ test('α・Ζ:バンパーのようにはじくが点は入らない。同じ玉
     o.pts = [t0, t1, t2, t3, t4];
     // はじく(バンパーと同じ速さ)けれど点は入らない
     { const w2 = L.newWorld(2); L.put(w2, L.makePiece(w2, 'alpha', 0, 270, 400, 0)); const c = L.addBall(w2, 270, 370, 0, 100); let mv = 0; for (let k = 0; k < 20; k++) { L.tick(w2); w2.ev.length = 0; mv = Math.min(mv, c.vy); } o.bump = [mv < -300, w2.tally[0]]; }
-    o.near = [L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 260, 330, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'alpha', 0, 420, 420, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 260, 330, 1))];
+    // 1人それぞれ1つまで。同じ人の α と Ζ は 195px(v0.26.0 で 150→195)以上離す
+    o.one = [L.validate(w, L.makePiece({ nextId: -1 }, 'alpha', 0, 450, 250, 0)), L.validate(w, L.makePiece({ nextId: -1 }, 'zeta', 0, 100, 600, 1))];
+    const w3 = L.newWorld(2); L.put(w3, L.makePiece(w3, 'alpha', 0, 200, 300, 0)); const v3 = (x, s) => L.validate(w3, L.makePiece({ nextId: -1 }, 'zeta', 0, x, 300, s));
+    o.near = [v3(260, 0), v3(370, 0), v3(400, 0), v3(260, 1)];
     return o;
   });
   expect(r.pts).toEqual([0, [0, 0], 50, 50, 50]);
   expect(r.bump).toEqual([true, 0]);
-  expect(r.near[0]).toContain('近すぎ'); expect(r.near[1]).toContain('近すぎ'); expect(r.near[2]).toBe('');
+  expect(r.one[0]).toContain('1人1つまで'); expect(r.one[1]).toContain('1人1つまで');
+  expect(r.near[0]).toContain('近すぎ'); expect(r.near[1]).toContain('近すぎ');   // 170px:前は置けたが今は近すぎ
+  expect(r.near[2]).toBe(''); expect(r.near[3]).toBe('');   // 200px なら置ける。ほかの人の α の近くは置ける
 });
 
 test('メッセージのログ:エラーやお知らせが時刻つきでたまり、試合中もメニューの「ログ」で見られる(コピー・消去もできる)', async ({ page }) => {
@@ -1203,4 +1209,18 @@ test('カニもラウンド(落下)の始めに置いた所へ戻り、また出
     return [round(), round()];
   });
   expect(r).toEqual([[1, 2], [1, 2]]);   // 2ラウンドとも出てきて、落ちて消える
+});
+
+test('大砲の弾はギミックに20のダメージ。α→Ζ の点は1人が置けるギミックの総数で決まる(2つで50、3つで30)', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2), bp = L.makePiece(w, 'bumper', 0, 270, 400, 0); L.put(w, bp);
+    const b = L.addBall(w, 270, 340, 0, 600); b.proj = 1;   // 真下のバンパーへ飛ぶ大砲の弾
+    for (let i = 0; i < 20; i++) { L.tick(w); w.ev.length = 0; }
+    const pts = {};
+    for (const flow of ['l1g1b4g1l1b4', 'g1b2g1b2g1b2', 'g2b2g2b2']) { L.ui.cpuN = 0; L.ui.rule.flow = flow; L.startMatch(2); pts[flow] = L.world.azPt; L.exitMatch(); }
+    L.ui.rule.flow = '';
+    return { hp: bp.hp, pts };
+  });
+  expect(r.hp).toBeLessThanOrEqual(80);   // 弾の20(+はね返したときの1)
+  expect(r.pts).toEqual({ 'l1g1b4g1l1b4': 50, 'g1b2g1b2g1b2': 30, 'g2b2g2b2': 20 });
 });

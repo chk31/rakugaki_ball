@@ -98,8 +98,9 @@ function wreck(w,self,at){for(const q of w.pieces){if(q===self||noHurt(q))contin
 const canA=a=>{a=A120(a);return a===0||a>=60?a:a<30?0:60};
 const hasExit=p=>p.st.pts.length>1;   // トンネルの道に出口があるか
 const ROCK_R=15,ROCK_RR=20,ROCK_M=6,ROCK_DMG=10,ROCK_V=160,ROCK_T=1080,ROCK_CLOSE=300;   // 大岩シューターの半径、大岩の半径(玉は9)・重さ(玉の6倍)・当たったときの削り(玉の10倍)・出す速さ、18秒ごと、ゴールを止める5秒
-const AZ_PT=50,AZ_D=150;   // α→Ζ の順に同じ玉が触れたときの点、同じ人の α と Ζ を離す距離(中心どうし)
+const AZ_PT=50,AZ_D=195;   /* v0.26.0 で離す距離 150→195(1.3倍)。点は盤面の azPt(1人のギミックの総数から。なければ AZ_PT) */   // α→Ζ の順に同じ玉が触れたときの点、同じ人の α と Ζ を離す距離(中心どうし)
 // 同じ人のもう片方(α なら Ζ)が近すぎないか
+const azOne=(w,c)=>w&&w.pieces.some(q=>q.kind===c.kind&&q.owner===c.owner&&q!==c)?(c.kind==='alpha'?'α':'Ζ')+' は1人1つまでです':'';   // α・Ζ は1人それぞれ1つまで
 const azNear=(w,c,other)=>!!w&&w.pieces.some(q=>q.kind===other&&q.owner===c.owner&&(q.x-c.x)*(q.x-c.x)+(q.y-c.y)*(q.y-c.y)<AZ_D*AZ_D);
 // α・Ζ を選んでいる間、自分のもう片方のまわりの置けない円を描く
 function azFace(other){return(c,x0,x1,w,me)=>{if(!w)return;for(const q of w.pieces){if(q.kind!==other||q.owner!==me)continue;
@@ -115,6 +116,7 @@ function tunErr(p){const P=p.st.pts;if(P.length<2)return'出口がありませ�
   for(const q of P){const c=clampPt(q[0],q[1]);if(Math.abs(c[0]-q[0])>1||Math.abs(c[1]-q[1])>1)return'盤面の外にはみ出します'}
   const L=lenOf(P);if(L>RS.tunInk+.5)return`トンネルが長すぎます(${RS.tunInk}pxまで)`;if(L<TUN_MIN)return'トンネルが短すぎます';
   if(Math.abs(p.st.y2-p.y)<18&&Math.abs(p.st.x2-p.x)<2*TUN_H+18)return'入口と出口の口が重なっています';
+  if(p.st.y2<=p.y)return'出口は入口より下にしてください';   // v0.26.0:出口は入口より下
   return''}
 /* トンネルの中:道のり d を毎サブステップ tunV ずつ進め、道の上の位置(+入ったときの横のずれ)に置く。出口に着いたら下向きに出す */
 function tunStep(w,b){const p=pById(w,b.tun.id);if(!p){b.tun=null;return}
@@ -163,7 +165,7 @@ const GIM={
 
   /* トンネル:インクの線のように一筆でなぞって置く(向き・形は自由、長さ tunInk まで)。
      入口は上向きの口で、上から落ちてきた玉だけが入る。道に沿って運び、出口(下向きの口)から真下へ出す。1つの玉は TUN_MAX 回まで */
-  tunnel:{name:'トンネル',desc:'入口から出口まで、道をなぞって引く(初期は200pxまで)。上から入った玉を道に沿って運び、出口から真下へ出す。耐久は入口と出口で共有の200(爆発はどちらの口に当たっても同じ耐久を削る)。',hp:200,
+  tunnel:{name:'トンネル',desc:'入口から出口まで、道をなぞって引く(初期は200pxまで)。出口は入口より下にする。上から入った玉を道に沿って運び、出口から真下へ出す。耐久は入口と出口で共有の200(爆発はどちらの口に当たっても同じ耐久を削る)。',hp:200,
     hurt(w,p,at){const v0=at(p.x,p.y,TUN_H),v1=hasExit(p)?at(p.st.x2,p.st.y2,TUN_H):0,v=Math.max(v0,v1);if(v>0){p.hp-=v;w.ev.push(v1>v0?{t:'dmg',x:p.st.x2,y:p.st.y2,v}:{t:'dmg',x:p.x,y:p.y,v})}},   // 爆発・火は入口か出口の口から削る(強い方の1回だけ)hint:'トンネル:入口から出口までなぞる(向きは自由)',
     init(x,y,ex){ // 通り道 pts(入口 x,y から出口 x2,y2 まで、12px ごとの整数の点)。pts がなく出口だけある古い形は、まっすぐの道にする
       let pts=ex&&Array.isArray(ex.pts)?ex.pts.slice(0,400).map(q=>Array.isArray(q)?[Math.round(+q[0]||0),Math.round(+q[1]||0)]:[x,y]):null;
@@ -204,7 +206,7 @@ const GIM={
         ctl[0]=[Math.round(ctl[0][0]),Math.round(ctl[0][1])];return['tunnel',0,ctl[0][0],ctl[0][1],{pts:cpuTunPts(ctl)},ctl]}}},
 
   /* 大砲:触れた玉を込め(grab)、CAN_HOLD ティック後に決めた向きへ弾として撃ち出す。弾は線を canBrk 区切りまで壊して突き抜ける */
-  cannon:{name:'大砲',desc:'触れた玉を込めて、決めた向き(上半分)へ撃ち出す。弾は線を3区切りまで壊して突き抜ける。',aim:1,
+  cannon:{name:'大砲ギミックに当たると20のダメージ。',desc:'触れた玉を込めて、決めた向き(上半分)へ撃ち出す。弾は線を3区切りまで壊して突き抜ける。',aim:1,
     init:(x,y,ex)=>({a:canA(ex&&ex.a!=null?ex.a:90),load:0,t:0}),
     fp:p=>[[p.x,p.y,p.x,p.y,CAN_R+2]],
     shapes:p=>[C(p.x,p.y,CAN_R,{pid:p.id,can:1})],
@@ -546,18 +548,18 @@ const GIM={
 
   /* α・Ζ:バンパーと同じくはじく(点は入らない)。同じ玉が、同じ人の α に触れてから Ζ に触れると、その人に50点。
      α を通った記録はやり直しゴール(打ち直し)で消える。同じ人の α と Ζ は AZ_D 以上離して置く */
-  alpha:{name:'α',desc:'バンパーと同じようにはじく(点は入らない)。同じ玉が自分の α → Ζ の順に触れると50点。やり直しゴールで打ち直された玉は α からやり直し。自分の Ζ の近くには置けない。耐久無限で、玉や爆発では壊れない。',inf:1,rot:1,
+  alpha:{name:'α',desc:'バンパーと同じようにはじく(点は入らない)。同じ玉が自分の α → Ζ の順に触れると50点(1人が置けるギミックが2つのとき。3つなら30点のように、多いほど少ない)。α・Ζ は1人それぞれ1つまで。やり直しゴールで打ち直された玉は α からやり直し。自分の Ζ の近くには置けない。耐久無限で、玉や爆発では壊れない。',inf:1,rot:1,
     fp:p=>GIM.bumper.fp(p),shapes:p=>GIM.bumper.shapes(p),
     hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if(!((b.az|0)&k)){b.az=(b.az|0)|k;w.ev.push({t:'alpha',x:p.x,y:p.y,p:p.owner})}},
-    check:(c,part,w)=>azNear(w,c,'zeta')?'自分の Ζ に近すぎます':'',face:azFace('zeta'),faceKey:azKey('zeta'),
+    check:(c,part,w)=>azOne(w,c)||(azNear(w,c,'zeta')?'自分の Ζ に近すぎます':''),face:azFace('zeta'),faceKey:azKey('zeta'),
     view:azView('α','#ffffff'),hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
-    fx:{alpha(e){floaty(e.x,e.y-26,'α','#ffd23f')},zeta(e){floaty(e.x,e.y-26,'+'+AZ_PT+'!','#ffd23f');boom(e.x,e.y);SFX.play('win',{x:e.x})}},
+    fx:{alpha(e){floaty(e.x,e.y-26,'α','#ffd23f')},zeta(e){floaty(e.x,e.y-26,'+'+(e.v||AZ_PT)+'!','#ffd23f');boom(e.x,e.y);SFX.play('win',{x:e.x})}},
     hint:'α:同じ玉が α → Ζ で50点',
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><text x="20" y="27" text-anchor="middle" font-size="18" font-weight="900" fill="#fff" stroke="#1d2550" stroke-width="1.5">α</text>`},
-  zeta:{name:'Ζ',desc:'バンパーと同じようにはじく(点は入らない)。自分の α に触れた玉が触れると50点が自分に入る(1回で α の記録は消える)。自分の α の近くには置けない。耐久無限で、玉や爆発では壊れない。',inf:1,rot:1,
+  zeta:{name:'Ζ',desc:'バンパーと同じようにはじく(点は入らない)。自分の α に触れた玉が触れると50点が自分に入る(1人が置けるギミックが多いほど少ない。α・Ζ は1人それぞれ1つまで)(1回で α の記録は消える)。自分の α の近くには置けない。耐久無限で、玉や爆発では壊れない。',inf:1,rot:1,
     fp:p=>GIM.bumper.fp(p),shapes:p=>GIM.bumper.shapes(p),
-    hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if((b.az|0)&k){b.az&=~k;w.tally[p.owner]+=AZ_PT;w.ev.push({t:'zeta',x:p.x,y:p.y,p:p.owner});w.ev.push({t:'score',p:p.owner,v:AZ_PT,x:p.x,y:p.y-24})}},
-    check:(c,part,w)=>azNear(w,c,'alpha')?'自分の α に近すぎます':'',face:azFace('alpha'),faceKey:azKey('alpha'),
+    hit(w,b,p){if(b.rock)return;const k=1<<p.owner;if((b.az|0)&k){const v=w.azPt||AZ_PT;b.az&=~k;w.tally[p.owner]+=v;w.ev.push({t:'zeta',x:p.x,y:p.y,p:p.owner,v});w.ev.push({t:'score',p:p.owner,v,x:p.x,y:p.y-24})}},
+    check:(c,part,w)=>azOne(w,c)||(azNear(w,c,'alpha')?'自分の α に近すぎます':''),face:azFace('alpha'),faceKey:azKey('alpha'),
     view:azView('Ζ','#ffffff'),hitFx(p,e){p._f=1;SFX.play('bumper',{x:e.x,v:e.v})},
     hint:'Ζ:α に触れた玉が当たると50点',
     icon:(c,st)=>`<rect x="8" y="8" width="24" height="24" rx="5" fill="${c}" ${st}/><text x="20" y="27" text-anchor="middle" font-size="18" font-weight="900" fill="#fff" stroke="#1d2550" stroke-width="1.5">Ζ</text>`},
