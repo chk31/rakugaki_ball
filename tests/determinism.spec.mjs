@@ -835,7 +835,7 @@ test('×3ゲートを置けない範囲の線は、盤面の下1/3の位置か�
   expect(r[2]).toBe(200);   // トンネルの長さの初期値(v0.24.0 で 250→200)
 });
 
-test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の種・ブラックホール(点の高い玉ほど強く、50個で爆発)', async ({ page }) => {
+test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の種・ブラックホール(点の高い玉ほど強く、20個で爆発)', async ({ page }) => {
   const r = await page.evaluate(() => {
     const L = window.__lab, o = {};
     const run = (w, n) => { const ev = []; for (let k = 0; k < n && w.balls.length; k++) { L.tick(w); ev.push(...w.ev); w.ev.length = 0; w.done.length = 0; } return ev; };
