@@ -56,7 +56,7 @@ function hidErr(p){const P=p.st.pts;if(P.length<2)return'線が短すぎます';
   for(const q of P){const c=clampPt(q[0],q[1]);if(Math.abs(c[0]-q[0])>1||Math.abs(c[1]-q[1])>1)return'盤面の外にはみ出します'}
   const L=lenOf(P);if(L>HID_INK+.5)return`かくれ線が長すぎます(${HID_INK}pxまで)`;if(L<HID_MIN)return'線が短すぎます';return''}
 const hidPts=ctl=>strokeOf(ctl.map((q,i)=>{const z=i?clampPt(q[0],q[1]):q;return[Math.round(z[0]),Math.round(z[1])]}),HID_INK);   // CPU の折れ線 → 12px ごとの点
-const MAG_B=12,MAG_R=120,MAG_A=2400;                       // 磁石:本体の半径、届く半径、強さ(中心で。離れるほど弱い)
+const MAG_B=12,MAG_R=144,MAG_A=2400;   /* v0.24.0 で届く半径 120→144(1.2倍) */                       // 磁石:本体の半径、届く半径、強さ(中心で。離れるほど弱い)
 const LG_R=80,LG_K=.7,LG_FP=10;                            // 低重力エリア:円の半径、弱める割合(重力の7割を打ち消す)、占める半径(中心の印だけ)
 const PIN_R=20,PIN_HIT=9,PIN_B=8,PIN_V=380,PIN_C=3,PIN_CR=46;   // ピニャータ:半径、当たるたびに減る耐久(ふつうの1と合わせて10)、出る玉の数・速さ、出るコインの数・距離
 const ONI_B=18,ONI_T=150,ONI_ON=50,ONI_L=150,ONI_W=18;     // 鬼の首:頭の半径、火を吹く周期と長さ(ティック)、火の長さ・半幅
@@ -70,14 +70,22 @@ let flameTexOniC=null;const flameTexOniGet=()=>{if(flameTexOniC)return flameTexO
 Object.defineProperty(globalThis,'flameTexOni',{get:flameTexOniGet});
 function oniBurn(w,p){const d=dirOf(p.a),pt={x:0,y:0};wreck(w,p,(x,y,m)=>{pt.x=x;pt.y=y;return inBand(pt,p,d,ONI_L,ONI_W+m)?ONI_DMG:0})}
 const OW_H=26,OW_T=4;                                      // 一方通行の柵:長さの半分、柵の太さ(半分)
-const AG_R=80,AG_K=1.8;                                    // 反重力ゾーン:円の半径、上向きの力(重力の何倍。1より大きいと正味で上向き)
+const AG_R=80,AG_K=1.8,AG_T=120;   /* AG_T:玉がそのゾーンに入ってから効く長さ(ティック。2秒)。過ぎるとそのゾーンはその玉に効かない */                                    // 反重力ゾーン:円の半径、上向きの力(重力の何倍。1より大きいと正味で上向き)
 const BTN_R=14,UFO_MIN=5,UFO_MAX=10,DR_W=18,DR_V=2;               // ボタン(UFO・ドリル)の半径、UFO で降る玉の数、ドリルの穴の幅の半分(18=玉の直径。穴の幅は玉2つ分の36px。BR は main.js にあるのでここでは数で書く)、ドリルが進む速さ(px/ティック)
 const VINE_R=BH_R,VINE_HP=20,VINE_SPD=.2,VINE_B=8,VSEED=0x5eed;   // 草の種:蔦の広がる半径(ブラックホールと同じ)、区切りの耐久、伸びる速さ(px/ティック)、枝の数、形を決める種
 const VINE_GMAX=Math.ceil(VINE_R/VINE_SPD);                  // 伸びきるまでのティック数
 const vineR=p=>Math.min(VINE_R,p.st.g*VINE_SPD);            // 今の蔦の届く半径
 /* 蔦の形:中心から VINE_B 本の枝を、12px ごとに少しずつ曲げながら VINE_R まで伸ばす(位置だけから決まる。盤面の外へ出たら止める)。
    区切りは [ax,ay,bx,by,中心からの距離](距離が今の半径以下になったら生える) */
-function vineGen(x,y){const seg=[];for(let k=0;k<VINE_B;k++){let a=Math.floor(k*120/VINE_B+rng(VSEED,x,y,k)*8),px=x,py=y;
+/* 蔦の形(v0.24.0 から網目):中心を通る、ひし形の網(1辺 約31px。玉が通れるすき間が少し残る)。網の点は位置から決まる乱数で少しずらす。
+   区切りは [ax,ay,bx,by,中心から遠い方の端までの距離](距離が今の半径以下になったら生える)。半径 VINE_R の外と、盤面の外の点は使わない */
+const VINE_H=22,VINE_N=6;
+function vineGen(x,y){const node=(i,j)=>{const nx=x+(i-j)*VINE_H+(i||j?Math.floor(rng(VSEED,x+i*7,y+j*13,1)*7)-3:0),ny=y+(i+j)*VINE_H+(i||j?Math.floor(rng(VSEED,x+i*7,y+j*13,2)*7)-3:0),dx=nx-x,dy=ny-y,dd=Math.sqrt(dx*dx+dy*dy);
+    if(dd>VINE_R)return null;const c=clampPt(nx,ny);if(Math.abs(c[0]-nx)>1||Math.abs(c[1]-ny)>1)return null;return[nx,ny,dd]};
+  const P={},seg=[];for(let i=-VINE_N;i<=VINE_N;i++)for(let j=-VINE_N;j<=VINE_N;j++)P[i+','+j]=node(i,j);
+  for(let i=-VINE_N;i<=VINE_N;i++)for(let j=-VINE_N;j<=VINE_N;j++){const a=P[i+','+j];if(!a)continue;for(const[di,dj]of[[1,0],[0,1]]){const b=P[(i+di)+','+(j+dj)];if(b)seg.push([a[0],a[1],b[0],b[1],Math.round(Math.max(a[2],b[2]))])}}
+  return seg}
+function vineGenOld(x,y){const seg=[];for(let k=0;k<VINE_B;k++){let a=Math.floor(k*120/VINE_B+rng(VSEED,x,y,k)*8),px=x,py=y;
   for(let s=0;s<16;s++){a+=Math.floor(rng(VSEED,x*31+k,y,s)*7)-3;const d=dirOf(a),nx=Math.round(px+d[0]*SEGL),ny=Math.round(py+d[1]*SEGL),dx=nx-x,dy=ny-y,dd=Math.sqrt(dx*dx+dy*dy);
     if(dd>VINE_R)break;const c=clampPt(nx,ny);if(Math.abs(c[0]-nx)>1||Math.abs(c[1]-ny)>1)break;seg.push([px,py,nx,ny,Math.round(dd)]);px=nx;py=ny}}return seg}
 /* まわりを壊す共通の道具:at(x,y,太さ) がその点へのダメージ(0 なら届かない)。線は区切りの両端と真ん中、当たり判定のあるギミックは中心で見る。
@@ -426,9 +434,11 @@ const GIM={
     icon:(c,st)=>`<rect x="4" y="22" width="32" height="6" rx="3" fill="${c}" ${st}/><path d="M20 20 V6 M13 12 L20 5 L27 12" stroke="#1d2550" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M20 30 V38" stroke="#e8455a" stroke-width="3" stroke-dasharray="2 3"/>`},
 
   /* 反重力ゾーン:半径 AG_R の円の中では重力が逆向きになる(玉に上向きの力 g×AG_K を足す。正味で上へ g×(AG_K-1))。速い玉は抜けるが、遅い玉ははね上げられる */
-  antig:{name:'反重力ゾーン',desc:'円の中は重力が逆向きになり、玉が上へ押し上げられる。速い玉は通り抜けるが、遅い玉ははね返される。',
+  antig:{name:'反重力ゾーン',desc:'円の中は重力が逆向きになり、玉が上へ押し上げられる。速い玉は通り抜けるが、遅い玉ははね返される。玉が入ってから2秒で、その玉には効かなくなる。',
     fp:p=>[[p.x,p.y,p.x,p.y,LG_FP]],
-    pass(w,b,p){if(b.proj)return false;const dx=b.x-p.x,dy=b.y-p.y;if(dx*dx+dy*dy<AG_R*AG_R)b.vy-=RS.g*AG_K*DT;return false},
+    pass(w,b,p){if(b.proj)return false;const dx=b.x-p.x,dy=b.y-p.y;if(dx*dx+dy*dy>=AG_R*AG_R)return false;
+      const z=b.agz||(b.agz=[]);let e=z.find(q=>q[0]===p.id);if(!e){e=[p.id,b.age];z.push(e)}   // 初めて入った時刻をゾーンごとに覚える(打ち直しで消える)
+      if(b.age-e[1]<AG_T)b.vy-=RS.g*AG_K*DT;return false},
     view({p,add,ghost,base}){ // うっすら赤紫の円と、速く昇る矢印
       const disc=add(new THREE.Mesh(new THREE.CircleGeometry(AG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#ffb3e6',transparent:true,opacity:.25,depthWrite:false,side:THREE.DoubleSide})));disc.position.z=.3;disc.renderOrder=2;
       const rim=add(new THREE.Mesh(new THREE.RingGeometry(AG_R/10-.2,AG_R/10,48),ghost?base:new THREE.MeshBasicMaterial({color:'#e64fb0',transparent:true,opacity:.75,depthWrite:false})));rim.position.z=.32;rim.renderOrder=2;
@@ -523,7 +533,7 @@ const GIM={
 
   /* 草の種:置いたところから、時間(盤面のティック)がたつにつれ、まわりに蔦をゆっくり伸ばす(半径 VINE_R=ブラックホールと同じまで)。
      蔦は線と同じ当たり判定で、区切りごとに耐久 VINE_HP(当たる・爆発・火・ドリルで減る)。種そのものには当たらない */
-  seed:{name:'草の種',desc:'時間がたつにつれ、まわりにゆっくり蔦を伸ばす(ブラックホールと同じ大きさまで)。蔦は線と同じように玉をはね返すが、耐久は20しかない。',
+  seed:{name:'草の種',desc:'時間がたつにつれ、まわりにゆっくり網目の蔦を広げる(ブラックホールと同じ大きさまで)。蔦は線と同じように玉をはね返すが、耐久は20しかない。',
     init(x,y,ex){const seg=vineGen(x,y),vh=ex&&Array.isArray(ex.vh)&&ex.vh.length===seg.length?ex.vh.map(v=>Math.min(VINE_HP,+v||0)):seg.map(()=>VINE_HP);return{g:ex&&ex.g>0?Math.min(VINE_GMAX,ex.g|0):0,seg,vh}},
     reset(p){p.st.g=0;p.st.vh=p.st.seg.map(()=>VINE_HP)},
     fp:p=>[[p.x,p.y,p.x,p.y,10]],

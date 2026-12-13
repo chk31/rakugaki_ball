@@ -288,7 +288,7 @@ test('トンネルは向き・形の制限なしで、なぞった長さだけ�
     const w2 = L.newWorld(2); L.put(w2, L.makePiece(w2, 'tunnel', 0, 270, 400, 0, { pts: L.strokeOf([[270, 400], [270, 520]]) }));
     L.addBall(w2, 270, 430, 0, -400); const ev = []; for (let i = 0; i < 10; i++) { L.tick(w2); ev.push(...w2.ev.map((e) => e.t)); w2.ev.length = 0; }
     return {
-      up: t([[200, 500], [260, 450], [300, 300]]), side: t([[120, 300], [340, 300]]), curve: t([[150, 200], [220, 240], [150, 290], [220, 330]]),
+      up: t([[200, 500], [250, 460], [280, 360]]), side: t([[120, 300], [300, 300]]), curve: t([[150, 200], [200, 230], [150, 265], [195, 290]]),   // どれも 200px(初期の上限)以内
       long: t([[100, 200], [400, 200], [400, 600]]), short: t([[200, 300], [200, 320]]), overlap: t([[200, 300], [230, 330], [210, 300]]),
       out: t([[200, 300], [200, 700]]), fromBelow: ev.includes('tunIn'),
       gateHi: v('gate', 0, 300, 300), gateLo: v('gate', 0, 300, 600),
@@ -832,7 +832,7 @@ test('×3ゲートを置けない範囲の線は、盤面の下1/3の位置か�
   const r = await page.evaluate(() => { const L = window.__lab, w = L.newWorld(2), v = (y) => L.validate(w, L.makePiece(w, 'gate', 0, 270, y, 0)); return [v(470), v(520), L.RS.tunInk]; });
   expect(r[0]).toBe('');
   expect(r[1]).toContain('点線より下');
-  expect(r[2]).toBe(250);
+  expect(r[2]).toBe(200);   // トンネルの長さの初期値(v0.24.0 で 250→200)
 });
 
 test('ギミック追加3:反重力・UFOボタン・ドリルボタン・草の種・ブラックホール(点の高い玉ほど強く、50個で爆発)', async ({ page }) => {
@@ -1136,4 +1136,23 @@ test('CPU の α・Ζ:最後のギミックの手番では相方のない α・�
   });
   expect(r.last.every((k) => k === '')).toBe(true);                 // 最後の手番だけなら α・Ζ は置かない
   expect(r.two.filter((k) => k === 'alpha' || k === 'zeta').length).toBe(0);   // 2回あるときは、片方だけで終わらない
+});
+
+test('反重力ゾーンは玉が入ってから2秒で効かなくなる。磁石は半径144まで届く。草の種は網目の蔦', async ({ page }) => {
+  const r = await page.evaluate(() => {
+    const L = window.__lab, w = L.newWorld(2);
+    L.put(w, L.makePiece(w, 'antig', 0, 270, 400, 0));
+    const b = L.addBall(w, 270, 400, 0, 0);
+    let up = 0, upLate = 0;
+    for (let t = 0; t < 200; t++) { b.x = 270; b.y = 400; const v0 = b.vy; L.tick(w); const dv = b.vy - v0; if (t < 100 && dv < 0) up++; if (t > 130 && dv < 0) upLate++; b.vx = 0; b.vy = 0; }
+    const m = L.newWorld(2); L.put(m, L.makePiece(m, 'magnet', 0, 270, 400, 0)); const q = L.addBall(m, 270 + 135, 400, 0, 0); q.val = 2; L.tick(m);
+    const s = L.makePiece(L.newWorld(2), 'seed', 0, 270, 400, 0), seg = s.st.seg;
+    const deg = {}; for (const z of seg) for (const k of [z[0] + ',' + z[1], z[2] + ',' + z[3]]) deg[k] = (deg[k] || 0) + 1;
+    return { up, upLate, pulled: q.vx < 0, segs: seg.length, cross: Object.values(deg).filter((d) => d >= 4).length };
+  });
+  expect(r.up).toBeGreaterThan(90);   // 入ってすぐは上へ押される
+  expect(r.upLate).toBe(0);            // 2秒たつと効かない
+  expect(r.pulled).toBe(true);         // 135px 先の玉にも磁石が届く
+  expect(r.segs).toBeGreaterThan(30);
+  expect(r.cross).toBeGreaterThan(5);  // 網の目(4本が集まる点)がある
 });
