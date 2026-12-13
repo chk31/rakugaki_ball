@@ -37,7 +37,7 @@ jobs:
       - name: Collect site files
         run: |
           mkdir -p _site
-          cp -r index.html src .nojekyll _site/
+          cp -r index.html tutorial.html tutorial src .nojekyll _site/   # あそびかたのページと動画も公開する
           # ブラウザに古い JS/CSS が残って新旧が混ざらないよう、読み込む URL にコミットIDを付ける
           sed -i -E "s#(src/[a-z]+\.(js|css))\"#\1?v=${GITHUB_SHA::7}\"#g" _site/index.html
           grep -c "?v=" _site/index.html
