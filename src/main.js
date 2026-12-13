@@ -19,7 +19,7 @@ const goalW=N=>(W*RS.flare-2*SG())/N;           // 色のゴール1つの幅
 const goalX=(N,i)=>-EXW()+SG()+i*goalW(N);      // i 番目のゴールの左端
 const PC=['#ff4d6d','#3b8bff','#ffc21a','#22c47a','#ff8a2a','#a066ff'],PN=['赤','青','黄','緑','橙','紫'],NMAX=6;   // 最大6人
 // バージョン表記。公開版は読み込みURLの ?v=コミットID も並べて出す
-const VERSION='0.22.2',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
+const VERSION='0.22.3',BUILD=((document.currentScript&&/[?&]v=(\w+)/.exec(document.currentScript.src))||[])[1]||'dev';
 const STAMPS=['👍','😂','😮','😱','🔥','👏','🙏','💥','😭','🎉']; // 待ち時間に貼れる絵文字
 
 /* ---------------- pieces(線とギミック) ---------------- */
@@ -630,7 +630,7 @@ function implode(x,y,col,k){k=k||1;const z=DEP+1.4;
     s.position.set(X(x)+Math.cos(a)*r,Y(y)+Math.sin(a)*r,z);scene.add(s);   // 中心へ向かいながら少し横へずれる(渦)
     pfx.push({s,t:0,d,vx:(-Math.cos(a)-Math.sin(a)*.5)*r/d,vy:(-Math.sin(a)+Math.cos(a)*.5)*r/d,s0:1.6*k,s1:.25,ein:1})}
   if(pfx.length<PFX_MAX){const f=pSpr(dotTex,'#ffffff',.9);f.position.set(X(x),Y(y),z+.2);scene.add(f);pfx.push({s:f,t:0,d:.25,delay:.45,vx:0,vy:0,s0:2.6*k,s1:.2})}}
-function floaty(x,y,txt,col,small){const v=new THREE.Vector3(X(x),Y(y),DEP+1).project(camera);const r=view.getBoundingClientRect();const el=document.createElement('div');el.className='floaty';if(small)el.style.fontSize='16px';el.textContent=txt;el.style.color=col;el.style.left=((v.x+1)/2*r.width)+'px';el.style.top=((1-v.y)/2*r.height)+'px';view.parentElement.appendChild(el);const t0=performance.now();const an=()=>{const k=(performance.now()-t0)/900;if(k>=1){el.remove();return}el.style.transform=`translate(-50%,${-50-k*120}%)`;el.style.opacity=String(1-k*k);requestAnimationFrame(an)};an()}
+function floaty(x,y,txt,col,small,op){op=op??1;const v=new THREE.Vector3(X(x),Y(y),DEP+1).project(camera);const r=view.getBoundingClientRect();const el=document.createElement('div');el.className='floaty';if(small)el.style.fontSize='16px';el.textContent=txt;el.style.color=col;el.style.left=((v.x+1)/2*r.width)+'px';el.style.top=((1-v.y)/2*r.height)+'px';view.parentElement.appendChild(el);const t0=performance.now();const an=()=>{const k=(performance.now()-t0)/900;if(k>=1){el.remove();return}el.style.transform=`translate(-50%,${-50-k*120}%)`;el.style.opacity=String(op*(1-k*k));requestAnimationFrame(an)};an()}
 function runFx(dt){for(let i=fx.length-1;i>=0;i--){const f=fx[i];f.t+=dt;const k=f.t/f.d;if(k>=1){scene.remove(f.o);fx.splice(i,1);continue}
   if(f.k==='boom'){const s=1+k*9;f.o.scale.set(s,s,1);f.o.material.opacity=1-k;f.o.material.rotation=k*2}
   else if(f.k==='ring'){const s=f.s*(.3+.7*k);f.o.scale.set(s,s,1);f.o.material.opacity=1-k}
@@ -689,12 +689,12 @@ function consumeEvents(show){
     if(e.t==='score')floaty(e.x,e.y,'+'+e.v,PC[e.p]);
     else if(e.t==='goal')goalFx(e);
     else if(e.t==='boom'){boom(e.x,e.y);SFX.play('boom',{x:e.x})}
-    else if(e.t==='dmg')floaty(e.x,e.y,'-'+e.v,'#ffffff',true);
+    else if(e.t==='dmg')floaty(e.x,e.y,String(e.v),'#ffffff',true);   // ダメージはマイナスを付けずに数字だけ
     else if(e.t==='break'){debris(e.x,e.y,e.p>=0?PC[e.p]:'#ffcf3a',e.big?16:e.ln?4:8);SFX.play('break',{x:e.x,big:e.big})}
     else if(e.t==='vanish'){floaty(e.x,e.y,e.why==='time'?'時間切れ':e.why==='closed'?'使用不可':e.why==='rock'?'ゴロン…':'消滅','#ffffff');SFX.play('vanish',{x:e.x})}
     else if(e.t==='hit'){const p=pById(world,e.pid),g=p&&GIM[p.kind];if(g&&g.hitFx)g.hitFx(p,e);else SFX.play('hit',{x:e.x,v:e.v})}
     else if(e.t==='boomx'){floaty(e.x,e.y-30,'×'+e.v,'#ffd23f');SFX.play('gate',{x:e.x,v:e.v})}
-    else if(e.t==='refire'){floaty(e.x,e.y-20,'もう一度!','#8a91b8');floaty(e.nx,e.ny+24,'↓','#8a91b8');SFX.play('shoot',{x:e.nx})}
+    else if(e.t==='refire'){floaty(e.x,e.y-16,'🔁','#8a91b8',true,.55);SFX.play('shoot',{x:e.nx})}   // やり直し:小さく薄い🔁だけ(目立ちすぎないように)
     else if(e.t==='blast'){debris(e.x,e.y,'#3b3046',8);SFX.play('break',{x:e.x,big:1})}
     else{const f=GFX[e.t];if(f)f(e)}   // ギミックの出来事の演出(gimmicks.js の fx)
   }
